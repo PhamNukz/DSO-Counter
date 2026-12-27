@@ -18,6 +18,10 @@
   #dv{left:16px}#dm{left:156px;width:160px}#ds{left:316px}
   .f #foto{display:block}.f #dm{left:82px;width:136px}.f #dv{left:227px;width:110px}.f #ds{left:341px;width:110px}
   #mas{font-size:20px;color:#7be07b}
+  /* linea chica bajo cada numero y barra de la meta */
+  .b{font-size:10px;line-height:11px;color:#bca880;white-space:nowrap}.bajo .n{font-size:26px;line-height:29px}.bajo #m{font-size:29px}.bajo #mas{font-size:18px}
+  #de{font-size:15px;color:#bca880;margin-left:-4px;align-self:flex-end;line-height:24px}
+  #barra{position:absolute;left:15.5px;top:86.2px;width:441px;height:3.6px;background:rgba(8,6,4,.8);display:none}#barra i{display:block;height:100%;background:linear-gradient(90deg,#96682c,#ffd678)}#barra .ok{background:linear-gradient(90deg,#96682c,#6ed66e)}
   .rojo{color:#ff7a62}
   .r{position:absolute;top:92.5px;width:39px;height:39px;background-size:100% 100%;font-size:20px;font-weight:bold;line-height:38px;text-align:center}
   .no{background-image:url(ranura-no.png);color:#ffb3a3}.si{background-image:url(ranura-si.png);color:#efffdc}
@@ -29,21 +33,26 @@
 <div id="p">
   <div id="titulo"></div>
   <img id="foto" alt="">
-  <div class="d" id="dv"><div class="t" id="tv"></div><div class="n" id="v"></div></div>
-  <div class="d" id="dm"><div class="t" id="tm"></div><div class="n"><span id="m"></span><span id="mas"></span></div></div>
-  <div class="d" id="ds"><div class="t" id="ts"></div><div class="n" id="s"></div></div>
+  <div class="d" id="dv"><div class="t" id="tv"></div><div class="n" id="v"></div><div class="b" id="b1"></div></div>
+  <div class="d" id="dm"><div class="t" id="tm"></div><div class="n"><span id="m"></span><span id="de"></span><span id="mas"></span></div><div class="b" id="b0"></div></div>
+  <div class="d" id="ds"><div class="t" id="ts"></div><div class="n" id="s"></div><div class="b" id="b2"></div></div>
+  <div id="barra"><i></i></div>
   <div id="fila"></div>
 </div>
 <script>
 const $ = id => document.getElementById(id);
 let antes = null, cuantas = null;
 function pintar(){
-  const d = Object.assign({rondas: [], pendiente: 0, titulo: "Farmeo", vueltas: "Vueltas", material: "Materiales", racha: "Sin drop", icono: ""}, window.RONDAS);
+  const d = Object.assign({rondas: [], pendiente: 0, titulo: "Farmeo", vueltas: "Vueltas", material: "Materiales", racha: "Sin drop", icono: "", meta: 0, bajo: ["", "", ""]}, window.RONDAS);
   const clave = JSON.stringify(d);
   if (clave === antes) return;
   antes = clave;
   $("titulo").textContent = d.titulo; $("tv").textContent = d.vueltas; $("tm").textContent = d.material; $("ts").textContent = d.racha;
-  $("p").className = d.icono ? "f" : "";
+  $("p").className = (d.icono ? "f " : "") + (d.bajo.join("") ? "bajo" : "");
+  d.bajo.forEach((t, i) => $("b" + i).textContent = t);
+  const tiene = d.rondas.reduce((a, b) => a + b, 0) + d.pendiente, barra = $("barra").firstChild;
+  $("barra").style.display = d.meta ? "block" : "none"; $("de").textContent = d.meta ? "/" + d.meta : "";
+  if (d.meta) { barra.style.width = Math.min(100, 100 * tiene / d.meta) + "%"; barra.className = tiene >= d.meta ? "ok" : ""; }
   if (d.icono && $("foto").getAttribute("src") !== d.icono) $("foto").src = d.icono;
   const ult = d.rondas.slice(-10);
   $("fila").replaceChildren(...ult.map((n, i) => {

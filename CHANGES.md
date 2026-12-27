@@ -1,9 +1,11 @@
 ## Español
-- Foto del material en el panel: súbela, arrástrala o pégala, y recórtala viendo cómo quedará.
-- Al cambiar la foto pregunta si es un material nuevo. Si lo es, el panel parte de cero.
-- Registro de materiales anteriores con foto, vueltas y cantidad. Puedes retomar cualquiera.
+- Meta con barra de progreso y las vueltas que faltan según tu promedio.
+- Tiempo por vuelta y materiales por hora, también en el registro para comparar mapas.
+- Avisos con sonido: fin de un bono, cierre del evento y reinicio diario.
+- Ajustes ordenados en pestañas. Al partir de cero, lo anterior queda en el registro.
 
 ## English
-- Material photo on the panel: upload, drop or paste it, and crop it while seeing how it will look.
-- When you change the photo it asks if it's a new material. If so, the panel starts from zero.
-- Log of previous materials with photo, runs and amount. You can resume any of them.
+- Goal with a progress bar and the runs left based on your average.
+- Time per run and materials per hour, also in the log so you can compare maps.
+- Alerts with sound: buff ending, event ending and daily reset.
+- Settings sorted into tabs. When you start over, the previous farming is kept in the log.

@@ -23,8 +23,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("DSO Counter")]
 [assembly: AssemblyProduct("DSO Counter")]
 [assembly: AssemblyDescription("Run and material counter for Drakensang Online")]
-[assembly: AssemblyVersion("1.2.0.0")]
-[assembly: AssemblyFileVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyFileVersion("1.3.0.0")]
 
 // Idioma: cada texto va en el codigo como L.T("español", "inglés")
 static class L {
@@ -90,7 +90,7 @@ static class Win {
 // Un material anterior, con sus vueltas. Se guardan en materiales.json
 class Anterior {
   public string Nombre { get; set; } public string Foto { get; set; } public string Titulo { get; set; }
-  public string Desde { get; set; } public string Hasta { get; set; } public List<int> Rondas { get; set; } public int Pendiente { get; set; }
+  public string Desde { get; set; } public string Hasta { get; set; } public List<int> Rondas { get; set; } public List<int> Tiempos { get; set; } public int Meta { get; set; } public int Pendiente { get; set; }
   public int Total { get { return Rondas.Sum() + Pendiente; } }
 }
 
@@ -100,6 +100,11 @@ class Datos {
   public int Pendiente;
   public string TituloP = "Farmeo", Vueltas = "Vueltas", Material = "Materiales", Racha = "Sin drop", Icono = "", Juego = "", Desde = "";
   public List<Anterior> Anteriores = new List<Anterior>();
+  public List<int> Tiempos = new List<int>();          // segundos de cada vuelta, a la par de Rondas; 0 = no se midio
+  public int Meta, Recuperado;                          // Meta 0 = sin meta. Recuperado: segundos de la vuelta que se reabrio
+  // avisos
+  public string BonoNombre = L.T("Bono", "Buff"), EventoNombre = ""; public int BonoMin = 30, TBono = 0; public DateTime Evento = DateTime.MinValue;
+  public bool Diario, Sonido = true; public string DiarioHora = "";
   public int TSumar = 6, TDeshacer = 5, TVuelta = 0;   // TVuelta 0 = mantener la de sumar
   public double Tamano = 1, X = 0.7, Y = 0.8667;
   public string Idioma = "";                           // "es", "en" o "" si todavia no se elige
@@ -117,11 +122,16 @@ class Datos {
       var g = (IDictionary<string, object>)new JavaScriptSerializer().DeserializeObject(File.ReadAllText(Ruta("contador.json")));
       object o;
       if (g.TryGetValue("rondas", out o) && o is IEnumerable) foreach (var n in (IEnumerable)o) Rondas.Add(Convert.ToInt32(n));
+      if (g.TryGetValue("tiempos", out o) && o is IEnumerable) foreach (var n in (IEnumerable)o) Tiempos.Add(Convert.ToInt32(n));
+      Tiempos = Parejo(Tiempos, Rondas.Count);
       if (g.TryGetValue("pendiente", out o)) Pendiente = Convert.ToInt32(o);
       if (!g.TryGetValue("cfg", out o)) return;
       var c = (IDictionary<string, object>)o;
       TituloP = Leer(c, "titulo", TituloP); Vueltas = Leer(c, "vueltas", Vueltas); Material = Leer(c, "material", Material);
-      Racha = Leer(c, "racha", Racha); Icono = Leer(c, "icono", Icono); Juego = Leer(c, "juego", Juego); Desde = Leer(c, "desde", "");
+      Racha = Leer(c, "racha", Racha); Icono = Leer(c, "icono", Icono); Juego = Leer(c, "juego", Juego); Desde = Leer(c, "desde", ""); Meta = Math.Max(0, Leer(c, "meta", 0));
+      BonoNombre = Leer(c, "bonoNombre", L.T("Bono", "Buff")); BonoMin = Math.Max(1, Leer(c, "bonoMin", BonoMin)); TBono = Leer(c, "teclaBono", 0);
+      EventoNombre = Leer(c, "eventoNombre", ""); DateTime.TryParseExact(Leer(c, "evento", ""), "yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out Evento);
+      Diario = Leer(c, "diario", false); DiarioHora = Leer(c, "diarioHora", ""); Sonido = Leer(c, "sonido", true);
       Tamano = Leer(c, "tamano", Tamano); X = Leer(c, "x", X); Y = Leer(c, "y", Y);
       Atravesar = Leer(c, "atravesar", Atravesar); Bienvenida = Leer(c, "bienvenida", false);
       Idioma = Leer(c, "idioma", ""); if (Idioma != "en" && Idioma != "es") Idioma = ""; L.Ingles = Idioma == "en";
@@ -140,47 +150,63 @@ class Datos {
       var cfg = new Dictionary<string, object> {
         {"titulo", TituloP}, {"vueltas", Vueltas}, {"material", Material}, {"racha", Racha}, {"icono", Icono}, {"juego", Juego},
         {"teclaMaterial", TSumar}, {"teclaDeshacer", TDeshacer}, {"teclaVuelta", TVuelta}, {"controles", 2},
-        {"tamano", Tamano}, {"x", X}, {"y", Y}, {"atravesar", Atravesar}, {"bienvenida", Bienvenida}, {"idioma", Idioma}, {"desde", Desde} };
-      File.WriteAllText(Ruta("contador.json"), j.Serialize(new Dictionary<string, object> { {"rondas", Rondas}, {"pendiente", Pendiente}, {"cfg", cfg} }), UTF8);
+        {"tamano", Tamano}, {"x", X}, {"y", Y}, {"atravesar", Atravesar}, {"bienvenida", Bienvenida}, {"idioma", Idioma}, {"desde", Desde}, {"meta", Meta},
+        {"bonoNombre", BonoNombre}, {"bonoMin", BonoMin}, {"teclaBono", TBono}, {"eventoNombre", EventoNombre}, {"evento", Evento == DateTime.MinValue ? "" : Evento.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)},
+        {"diario", Diario}, {"diarioHora", DiarioHora}, {"sonido", Sonido} };
+      File.WriteAllText(Ruta("contador.json"), j.Serialize(new Dictionary<string, object> { {"rondas", Rondas}, {"tiempos", Tiempos}, {"pendiente", Pendiente}, {"cfg", cfg} }), UTF8);
       // esto es lo que lee rondas.html en OBS
       File.WriteAllText(Ruta("rondas.js"), "window.RONDAS = " + j.Serialize(new Dictionary<string, object> {
-        {"rondas", Rondas}, {"pendiente", Pendiente}, {"titulo", TituloP}, {"vueltas", Vueltas}, {"material", Material}, {"racha", Racha}, {"icono", Icono} }) + ";", UTF8);
+        {"rondas", Rondas}, {"pendiente", Pendiente}, {"titulo", TituloP}, {"vueltas", Vueltas}, {"material", Material}, {"racha", Racha}, {"icono", Icono}, {"meta", Meta}, {"bajo", new[] { BajoMaterial, BajoVueltas, BajoRacha }} }) + ";", UTF8);
     } catch { }   // si OBS lo esta leyendo justo ahora, se guarda en el proximo cambio
   }
   // al cambiar de idioma se traducen los nombres que el usuario no haya personalizado
   public void PonerIdioma(string i) {
     Idioma = i; L.Ingles = i == "en";
     TituloP = Traducir(TituloP, "Farmeo", "Farming"); Vueltas = Traducir(Vueltas, "Vueltas", "Runs");
-    Material = Traducir(Material, "Materiales", "Materials"); Racha = Traducir(Racha, "Sin drop", "No drop");
+    Material = Traducir(Material, "Materiales", "Materials"); Racha = Traducir(Racha, "Sin drop", "No drop"); BonoNombre = Traducir(BonoNombre, "Bono", "Buff");
     Guardar();
   }
   static string Traducir(string v, string es, string en) { return v == es || v == en ? L.T(es, en) : v; }
   public int Total { get { return Rondas.Sum(); } }
+  static List<int> Parejo(List<int> t, int n) { t = new List<int>(t ?? new List<int>()); while (t.Count < n) t.Insert(0, 0); if (t.Count > n) t.RemoveRange(0, t.Count - n); return t; }
+  // duracion tipica: la mediana, para que una pausa larga no la infle
+  public static int Tipica(List<int> t) { var v = (t ?? new List<int>()).Where(x => x > 0).OrderBy(x => x).ToList(); return v.Count == 0 ? 0 : (v[(v.Count - 1) / 2] + v[v.Count / 2]) / 2; }
+  public static double PorHora(List<int> r, List<int> t) {
+    int tip = Tipica(t); if (tip == 0) return -1;
+    var c = Enumerable.Range(0, Math.Min(r.Count, t.Count)).Where(i => t[i] > 0).Select(i => r[i]).ToList(); return c.Average() * 3600 / tip;
+  }
+  public static string Reloj(int seg) { return seg >= 3600 ? string.Format("{0}:{1:00}:{2:00}", seg / 3600, seg / 60 % 60, seg % 60) : string.Format("{0}:{1:00}", seg / 60, seg % 60); }
+  // vueltas que faltan para la meta segun el promedio; -1 si aun no se puede saber
+  public int Faltan { get { int f = Meta - Total - Pendiente; return Meta == 0 ? -1 : f <= 0 ? 0 : Total == 0 ? -1 : (int)Math.Ceiling(f / (Total / (double)Rondas.Count)); } }
+  // la linea chica bajo cada numero del panel
+  public string BajoMaterial { get { return Meta == 0 ? "" : Faltan == 0 ? L.T("¡Meta lista!", "Goal reached!") : Faltan < 0 ? L.T("meta ", "goal ") + Meta : L.T("faltan ~", "~") + Faltan + " " + Vueltas.ToLower() + L.T("", " left"); } }
+  public string BajoVueltas { get { int t = Tipica(Tiempos); return t == 0 ? "" : Reloj(t) + L.T(" c/u", " each"); } }
+  public string BajoRacha { get { double h = PorHora(Rondas, Tiempos); return h < 0 ? "" : h.ToString(h < 10 ? "0.#" : "0") + L.T(" por hora", " per hour"); } }
   public int RachaActual { get { int r = 0; if (Pendiente == 0) for (int i = Rondas.Count - 1; i >= 0 && Rondas[i] == 0; i--) r++; return r; } }
   static string Hoy { get { return DateTime.Now.ToString("yyyy-MM-dd"); } }
   public bool HayProgreso { get { return Rondas.Count > 0 || Pendiente > 0; } }
   void GuardarAnteriores() { try { File.WriteAllText(Ruta("materiales.json"), new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Serialize(Anteriores), UTF8); } catch { } }
   void Archivar() {   // el material actual pasa al registro
-    if (HayProgreso) Anteriores.Insert(0, new Anterior { Nombre = Material, Foto = Icono, Titulo = TituloP, Desde = Desde == "" ? Hoy : Desde, Hasta = Hoy, Rondas = new List<int>(Rondas), Pendiente = Pendiente });
-    Rondas.Clear(); Pendiente = 0; Desde = "";
+    if (HayProgreso) Anteriores.Insert(0, new Anterior { Nombre = Material, Foto = Icono, Titulo = TituloP, Desde = Desde == "" ? Hoy : Desde, Hasta = Hoy, Rondas = new List<int>(Rondas), Tiempos = new List<int>(Tiempos), Meta = Meta, Pendiente = Pendiente });
+    Rondas.Clear(); Tiempos.Clear(); Pendiente = 0; Desde = ""; Recuperado = 0;
   }
-  public void MaterialNuevo(string nombre, string foto) { Archivar(); Material = nombre; Icono = foto; GuardarAnteriores(); Guardar(); }
+  public void MaterialNuevo(string nombre, string foto, int meta) { Archivar(); Material = nombre; Icono = foto; Meta = meta; GuardarAnteriores(); Guardar(); }
   public void Retomar(Anterior a) {
     Anteriores.Remove(a); Archivar();
-    Material = a.Nombre; Icono = a.Foto ?? ""; TituloP = a.Titulo ?? TituloP; Desde = a.Desde ?? ""; Rondas = new List<int>(a.Rondas); Pendiente = a.Pendiente;
+    Material = a.Nombre; Icono = a.Foto ?? ""; TituloP = a.Titulo ?? TituloP; Desde = a.Desde ?? ""; Rondas = new List<int>(a.Rondas); Tiempos = Parejo(a.Tiempos, a.Rondas.Count); Meta = a.Meta; Pendiente = a.Pendiente;
     GuardarAnteriores(); Guardar();
   }
   public void Sumar() { if (Desde == "") Desde = Hoy; Pendiente++; }
-  public void Terminar() { if (Desde == "") Desde = Hoy; Rondas.Add(Pendiente); Pendiente = 0; }
+  public void Terminar(int seg) { if (Desde == "") Desde = Hoy; seg += Recuperado; Recuperado = 0; Rondas.Add(Pendiente); Tiempos.Add(seg < 5 ? 0 : seg); Pendiente = 0; }   // menos de 5 s es una correccion, no una vuelta
   public void Deshacer() {   // quita un material marcado; si no hay, reabre la ultima vuelta
     if (Pendiente > 0) Pendiente--;
-    else if (Rondas.Count > 0) { Pendiente = Rondas[Rondas.Count - 1]; Rondas.RemoveAt(Rondas.Count - 1); }
+    else if (Rondas.Count > 0) { Pendiente = Rondas[Rondas.Count - 1]; Rondas.RemoveAt(Rondas.Count - 1); Recuperado += Tiempos[Tiempos.Count - 1]; Tiempos.RemoveAt(Tiempos.Count - 1); }
   }
   public void Reiniciar() {   // guarda un resumen de la sesion y parte de cero
     if (Rondas.Count > 0) try {
       File.AppendAllText(Ruta("historial.txt"), string.Format("{0:yyyy-MM-dd HH:mm}  {1}  {5}: {2}  {3}: {4}\r\n", DateTime.Now, TituloP, Rondas.Count, Material, Total, Vueltas), UTF8);
     } catch { }
-    Rondas.Clear(); Pendiente = 0; Desde = "";
+    Archivar(); GuardarAnteriores();
   }
   // accion: 0 sumar, 1 deshacer, 2 terminar vuelta. Si otra accion ya usaba la tecla, se intercambian
   public void Asignar(int accion, int k) {
@@ -215,7 +241,7 @@ class Pintor {
   Image icono; string iconoVisto = "";
   public Image Muestra;   // foto que se esta recortando, para la vista previa
   static readonly FontFamily fuente = Familia();
-  static readonly Color Crema = Color.FromArgb(229, 200, 138);
+  static readonly Color Crema = Color.FromArgb(229, 200, 138), Suave = Color.FromArgb(188, 168, 128);
 
   public Pintor(Datos d) { this.d = d; }
   static FontFamily Familia() { try { return new FontFamily("Tahoma"); } catch { return FontFamily.GenericSansSerif; } }
@@ -247,13 +273,13 @@ class Pintor {
   }
   static float Ancho(string t, float px) { using (var p = Letras(t, px, false)) return p.PointCount == 0 ? 0 : p.GetBounds().Width; }
 
-  public Bitmap Dibujar(float escala, string aviso = null, float golpeMat = 1, float golpeVuelta = 1) {
+  public Bitmap Dibujar(float escala, string aviso = null, float golpeMat = 1, float golpeVuelta = 1, string cuenta = null) {
     var bmp = new Bitmap(Math.Max(1, (int)Math.Round(W * escala)), Math.Max(1, (int)Math.Round(H * escala)), PixelFormat.Format32bppArgb);
     using (var g = Graphics.FromImage(bmp)) {
       g.SmoothingMode = SmoothingMode.AntiAlias; g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.PixelOffsetMode = PixelOffsetMode.HighQuality;
       g.ScaleTransform(escala, escala);
       g.DrawImage(fondo, 0, 0, W, H);
-      Texto(g, aviso ?? d.TituloP, 14, 236, 21, 196, Crema);
+      Texto(g, aviso ?? (cuenta == null ? d.TituloP : d.TituloP + "  ·  " + cuenta), 14, 236, 21, 196, Crema);
       // con foto: foto, material, vueltas y racha. Sin foto: material al centro
       if (d.Icono != iconoVisto) { iconoVisto = d.Icono; icono = null; try { if (d.Icono != "") icono = Abrir(d.Ruta(d.Icono)); } catch { } }
       Image foto = Muestra ?? icono; bool f = foto != null;
@@ -262,10 +288,17 @@ class Pintor {
       Texto(g, d.Vueltas, 12, xv, 43, wo, Crema);
       Texto(g, d.Material, 12, xm, 43, wm, Crema);
       Texto(g, d.Racha, 12, xr, 43, wo, Crema);
-      Texto(g, d.Rondas.Count.ToString(), 32, xv, 77, wo, Crema);
+      string bm = d.BajoMaterial, bv = d.BajoVueltas, br = d.BajoRacha; bool bajo = bm + bv + br != "";   // con la linea chica, los numeros suben un poco
+      float yn = bajo ? 70 : 77, tn = bajo ? 26 : 32;
+      Texto(g, d.Rondas.Count.ToString(), tn, xv, yn, wo, Crema);
+      Texto(g, bm, 10, xm, 83, wm, d.Faltan == 0 ? Color.FromArgb(123, 224, 123) : Suave); Texto(g, bv, 10, xv, 83, wo, Suave); Texto(g, br, 10, xr, 83, wo, Suave);
+      if (d.Meta > 0) {   // barra de la meta, al pie de los numeros
+        float x0 = 15.5f, an = 441; using (var n = new SolidBrush(Color.FromArgb(200, 8, 6, 4))) g.FillRectangle(n, x0, 86.2f, an, 3.6f);
+        float p = Math.Min(1, (d.Total + d.Pendiente) / (float)d.Meta); if (p > 0) using (var c = new LinearGradientBrush(new RectangleF(x0, 86, an, 4), Color.FromArgb(150, 104, 44), p >= 1 ? Color.FromArgb(110, 214, 110) : Color.FromArgb(255, 214, 120), 0f)) g.FillRectangle(c, x0, 86.2f, an * p, 3.6f);
+      }
       int r = d.RachaActual;
-      Texto(g, r.ToString(), 32, xr, 77, wo, r >= 5 ? Color.FromArgb(255, 122, 98) : Crema);
-      Centro(g, golpeMat, xm, wm);
+      Texto(g, r.ToString(), tn, xr, yn, wo, r >= 5 ? Color.FromArgb(255, 122, 98) : Crema);
+      Centro(g, golpeMat, xm, wm, bajo);
       int ini = Math.Max(0, d.Rondas.Count - 10);
       for (int i = 0; ini + i < d.Rondas.Count; i++) {
         int n = d.Rondas[ini + i]; bool ultima = ini + i == d.Rondas.Count - 1;
@@ -289,13 +322,14 @@ class Pintor {
     using (var p = new Pen(Color.FromArgb(176, 134, 80), 1.6f)) g.DrawRectangle(p, x, y, l, l);
     using (var p = new Pen(Color.FromArgb(120, 0, 0, 0), 1)) g.DrawRectangle(p, x + 1.5f, y + 1.5f, l - 3, l - 3);
   }
-  void Centro(Graphics g, float z, float cx, float max) {
-    string t = d.Total.ToString(), mas = d.Pendiente > 0 ? "+" + d.Pendiente : "";
-    float a = Ancho(t, 36), b = mas == "" ? 0 : Ancho(mas, 20) + 8, total = a + b, k = Math.Min(1, max / total) * z;
+  void Centro(Graphics g, float z, float cx, float max, bool bajo) {
+    string t = d.Total.ToString(), de = d.Meta > 0 ? "/" + d.Meta : "", mas = d.Pendiente > 0 ? "+" + d.Pendiente : ""; float px = bajo ? 29 : 36, y = bajo ? 9.5f : 12.5f;
+    float a = Ancho(t, px), m = de == "" ? 0 : Ancho(de, 15) + 3, b = mas == "" ? 0 : Ancho(mas, 18) + 7, total = a + m + b, k = Math.Min(1, max / total) * z;
     var est = g.Save();
-    g.TranslateTransform(cx, 66); g.ScaleTransform(k, k); g.TranslateTransform(-total / 2, 0);
-    Texto(g, t, 36, 0, 12.5f, 999, Color.FromArgb(255, 233, 168), false, true);
-    if (mas != "") Texto(g, mas, 20, a + 8, 8, 999, Color.FromArgb(123, 224, 123), false, true);
+    g.TranslateTransform(cx, bajo ? 61 : 66); g.ScaleTransform(k, k); g.TranslateTransform(-total / 2, 0);
+    Texto(g, t, px, 0, y, 999, Color.FromArgb(255, 233, 168), false, true);
+    if (de != "") Texto(g, de, 15, a + 3, y, 999, Suave, false, true);
+    if (mas != "") Texto(g, mas, 18, a + m + 7, y - 3, 999, Color.FromArgb(123, 224, 123), false, true);
     g.Restore(est);
   }
 }
@@ -303,7 +337,7 @@ class Pintor {
 // ---------- El panel que va encima del juego
 class Panel_ : Form {
   readonly Datos d; readonly Pintor pintor;
-  public bool Moviendo; string aviso; int avisoHasta;
+  public bool Moviendo; public string Cuenta; string aviso; int avisoHasta;
   int tMat = -9999, tVuelta = -9999; Size pantalla;
   const int DURA = 380;
 
@@ -338,7 +372,7 @@ class Panel_ : Form {
   public void Pintar() {
     if (!Win.Es || !IsHandleCreated) return;
     pantalla = Screen.PrimaryScreen.Bounds.Size;
-    using (var b = pintor.Dibujar(Escala, Moviendo ? L.T("Arrástrame", "Drag me") : aviso, Golpe(tMat, 1.45f), Golpe(tVuelta, 1.8f))) {
+    using (var b = pintor.Dibujar(Escala, Moviendo ? L.T("Arrástrame", "Drag me") : aviso, Golpe(tMat, 1.45f), Golpe(tVuelta, 1.8f), Cuenta)) {
       IntPtr dc = Win.GetDC(IntPtr.Zero), mem = Win.CreateCompatibleDC(dc), h = b.GetHbitmap(Color.FromArgb(0)), viejo = Win.SelectObject(mem, h);
       try {
         var l = Moviendo ? Location : Lugar(b.Size);
@@ -417,10 +451,55 @@ class Actualizador {
   }
 }
 
+// ---------- Avisos: fin de un bono, cierre de un evento y reinicio diario
+class Avisos {
+  readonly Datos d; DateTime bono = DateTime.MinValue, antes = DateTime.Now; bool avisado;
+  public Avisos(Datos d) { this.d = d; }
+  public bool Corriendo { get { return bono != DateTime.MinValue; } }
+  public void Alternar(DateTime ahora) { bono = Corriendo ? DateTime.MinValue : ahora.AddMinutes(d.BonoMin); avisado = false; }
+  public string Cuenta(DateTime ahora) { return Corriendo ? Datos.Reloj(Math.Max(0, (int)Math.Ceiling((bono - ahora).TotalSeconds))) : null; }
+  public long FinBono { get { return Corriendo ? (long)(bono.ToUniversalTime() - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds : 0; } }
+  // medianoche de Europa central en la hora de este PC: a esa hora reinicia lo diario del juego
+  public static string HoraDiaria() {
+    try { var z = TimeZoneInfo.FindSystemTimeZoneById("Central European Standard Time"); var m = TimeZoneInfo.ConvertTime(DateTime.UtcNow, TimeZoneInfo.Utc, z).Date.AddDays(1); return TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(m, DateTimeKind.Unspecified), z).ToLocalTime().ToString("HH:mm"); } catch { return "00:00"; }
+  }
+  // lo que hay que avisar desde la ultima revision
+  public List<string> Revisar(DateTime ahora) {
+    var l = new List<string>(); DateTime a = antes; antes = ahora;
+    if ((ahora - a).TotalMinutes > 10) a = ahora.AddSeconds(-5);   // el PC estuvo suspendido: no soltar avisos viejos
+    Func<DateTime, bool> paso = t => a < t && t <= ahora;
+    if (Corriendo) {
+      if (!avisado && d.BonoMin > 1 && ahora >= bono.AddMinutes(-1)) { avisado = true; l.Add(d.BonoNombre + L.T(": queda 1 minuto", ": 1 minute left")); }
+      if (ahora >= bono) { bono = DateTime.MinValue; l.Add(d.BonoNombre + L.T(": se terminó", ": it's over")); }
+    }
+    if (d.Evento != DateTime.MinValue) {
+      string n = d.EventoNombre == "" ? L.T("Evento", "Event") : d.EventoNombre;
+      if (paso(d.Evento.AddHours(-24))) l.Add(n + L.T(": queda 1 día", ": 1 day left")); if (paso(d.Evento.AddHours(-1))) l.Add(n + L.T(": queda 1 hora", ": 1 hour left"));
+      if (paso(d.Evento.AddMinutes(-10))) l.Add(n + L.T(": quedan 10 minutos", ": 10 minutes left")); if (paso(d.Evento)) l.Add(n + L.T(": terminó", ": it has ended"));
+    }
+    TimeSpan h; if (d.Diario && TimeSpan.TryParse(d.DiarioHora, out h)) foreach (int dia in new[] { 0, 1 }) {
+      var t = ahora.Date.AddDays(dia) + h;
+      if (paso(t.AddMinutes(-15))) l.Add(L.T("Reinicio diario en 15 minutos", "Daily reset in 15 minutes")); if (paso(t)) l.Add(L.T("Reinicio diario", "Daily reset"));
+    }
+    return l;
+  }
+  static byte[] campana;
+  public static void Sonar() {   // dos notas suaves, generadas aqui
+    try {
+      if (campana == null) using (var m = new MemoryStream()) using (var w = new BinaryWriter(m)) {
+        const int R = 22050, N = R * 9 / 10; w.Write(Encoding.ASCII.GetBytes("RIFF")); w.Write(36 + N * 2); w.Write(Encoding.ASCII.GetBytes("WAVEfmt ")); w.Write(16); w.Write((short)1); w.Write((short)1); w.Write(R); w.Write(R * 2); w.Write((short)2); w.Write((short)16); w.Write(Encoding.ASCII.GetBytes("data")); w.Write(N * 2);
+        for (int i = 0; i < N; i++) { double t = i / (double)R, v = 0; foreach (var q in new[] { new[] { 0, 659.3 }, new[] { .18, 987.8 } }) if (t >= q[0]) { double u = t - q[0]; v += Math.Sin(2 * Math.PI * q[1] * u) * Math.Exp(-5 * u) * Math.Min(1, u * 200); } w.Write((short)(v * 7000)); }
+        campana = m.ToArray();
+      }
+      new System.Media.SoundPlayer(new MemoryStream(campana)).Play();
+    } catch { }
+  }
+}
+
 // ---------- Ventana de ajustes (y bienvenida la primera vez)
 class Ajustes : Form {
   readonly Datos d; readonly Pintor pintor; readonly App app;
-  readonly Button[] bTecla = new Button[3]; Label nota; readonly PictureBox vista = new PictureBox();
+  readonly Button[] bTecla = new Button[4]; Label nota; Control caja; static int pestana; readonly List<Panel> paginas = new List<Panel>(); readonly List<Button> solapas = new List<Button>(); TextBox cajaMeta; Button bBono; readonly PictureBox vista = new PictureBox();
   Button bMover, bRegistro; TextBox cajaMaterial; int capturando = -1; bool soltar; readonly float k; int y;
   static readonly Color Fondo = Color.FromArgb(28, 24, 18), Crema = Color.FromArgb(229, 200, 138), Claro = Color.FromArgb(255, 233, 168);
 
@@ -432,7 +511,7 @@ class Ajustes : Form {
     AutoScaleMode = AutoScaleMode.None; Font = new Font("Tahoma", S(13), GraphicsUnit.Pixel);
     BackColor = Fondo; ForeColor = Crema; FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = false; TopMost = true;
     StartPosition = FormStartPosition.CenterScreen; Icon = App.Icono; DoubleBuffered = true;
-    y = S(12);
+    caja = this; y = S(12);
     vista.SetBounds(S(20), y, S(472), S(143)); vista.BackColor = Fondo; Controls.Add(vista); y += S(150);
     if (!primera && app.Act != null && app.Act.Nueva != null) {
       var u = Boton(L.T("Hay una versión nueva (", "New version available (") + app.Act.Texto + L.T("): actualizar", "): update"), app.Actualizar); u.SetBounds(S(20), y, S(472), S(34)); u.BackColor = Color.FromArgb(40, 88, 44); Controls.Add(u); y += S(40);
@@ -441,36 +520,22 @@ class Ajustes : Form {
       Parrafo(L.T("Cuenta tus vueltas y los materiales que te dropean. Elige cómo vas a contar y listo: el panel aparece solo al entrar al juego.", "Count your runs and the materials you get. Choose how you want to count and you're set: the panel shows up when you enter the game."));
       y += S(4);
     }
-    Titulo_(L.T("Controles", "Controls"));
-    Fila2(Boton(L.T("Mi mouse tiene botones laterales", "My mouse has side buttons"), () => Preset(6, 5, 0)), Boton(L.T("Solo teclado (F8 y F7)", "Keyboard only (F8 and F7)"), () => Preset(119, 118, 0)));
-    string[] ac = { L.T("Sumar un material", "Add a material"), L.T("Deshacer", "Undo"), L.T("Terminar la vuelta", "Finish the run") };
-    for (int i = 0; i < 3; i++) { int n = i; bTecla[i] = Boton("", () => Capturar(n)); Fila(ac[i], bTecla[i]); }
-    nota = Parrafo("", 2); PintarTeclas();
-    Titulo_(L.T("Qué cuentas", "What you count"));
-    cajaMaterial = Campo(L.T("Nombre del material", "Material name"), d.Material, t => d.Material = t);
-    Campo(L.T("Título (mapa, jefe...)", "Title (map, boss...)"), d.TituloP, t => d.TituloP = t);
-    if (!primera) { Campo(L.T("Nombre de las vueltas", "Name for runs"), d.Vueltas, t => d.Vueltas = t); Campo(L.T("Nombre de la racha", "Name for the dry streak"), d.Racha, t => d.Racha = t); }
-    var ic = new Panel { Size = new Size(S(290), S(30)) };
-    var b1 = Boton(L.T("Subir foto...", "Upload photo..."), () => app.CambiarFoto(this)); b1.SetBounds(0, 0, S(200), S(30));
-    var b2 = Boton(L.T("Quitar", "Remove"), () => { d.Icono = ""; Cambio(); }); b2.SetBounds(S(208), 0, S(82), S(30));
-    ic.Controls.Add(b1); ic.Controls.Add(b2); Fila(L.T("Foto del material", "Material photo"), ic);
-    if (!primera) { bRegistro = Boton("", () => app.VerRegistro(this)); Fila(L.T("Materiales anteriores", "Previous materials"), bRegistro); PintarRegistro(); }
+    int arriba = y, fondo = 0;
     if (!primera) {
-      Titulo_("Panel");
-      var idi = Lista(); idi.Items.Add("Español"); idi.Items.Add("English"); idi.SelectedIndex = L.Ingles ? 1 : 0;
-      idi.SelectedIndexChanged += (o, e) => { string i = idi.SelectedIndex == 1 ? "en" : "es"; BeginInvoke((Action)(() => app.CambiarIdioma(i))); };
-      Fila(L.T("Idioma", "Language"), idi);
-      var tam = new TrackBar { Minimum = 12, Maximum = 32, Value = Math.Max(12, Math.Min(32, (int)Math.Round(d.Tamano * 20))), TickStyle = TickStyle.None, AutoSize = false, Size = new Size(S(290), S(28)), BackColor = Fondo };
-      tam.ValueChanged += (o, e) => { d.Tamano = tam.Value / 20.0; Cambio(); }; Fila(L.T("Tamaño", "Size"), tam);
-      var juego = Lista();
-      LlenarJuegos(juego); Fila(L.T("Contar dentro de", "Count inside"), juego);
-      var ch = new CheckBox { Text = L.T("Los clics atraviesan el panel y llegan al juego", "Clicks go through the panel to the game"), Checked = d.Atravesar, AutoSize = true, Location = new Point(S(20), y + S(2)) };
-      ch.CheckedChanged += (o, e) => { d.Atravesar = ch.Checked; app.Panel.Estilo(); d.Guardar(); }; Controls.Add(ch); y += S(28);
-      bMover = Boton(L.T("Mover panel", "Move panel"), () => app.Mover());
-      Fila2(bMover, Boton(L.T("Volver a su lugar", "Reset position"), () => { d.X = 0.7; d.Y = 0.8667; Cambio(); }));
-      Fila2(Boton(L.T("Copiar enlace para OBS", "Copy OBS link"), CopiarOBS), Boton(L.T("Partir de cero", "Start over"), app.ConfirmarCero));
+      string[] t = { L.T("Material", "Material"), L.T("Controles", "Controls"), L.T("Avisos", "Alerts"), "Panel" };
+      for (int i = 0; i < 4; i++) { int n = i; var b = Boton(t[i], () => Ver(n)); b.SetBounds(S(20 + i * 119), y, S(115), S(32)); Controls.Add(b); solapas.Add(b); }
+      arriba = y + S(38);
     }
-    y += S(6);
+    Pagina(arriba);
+    if (primera) Controles(true);
+    Material_(primera); fondo = Math.Max(fondo, y);
+    if (!primera) {
+      Pagina(arriba); Controles(false); fondo = Math.Max(fondo, y);
+      Pagina(arriba); Avisos_(); fondo = Math.Max(fondo, y);
+      Pagina(arriba); Panel_1(); fondo = Math.Max(fondo, y);
+    }
+    foreach (var p1 in paginas) p1.Height = fondo;
+    caja = this; y = arriba + fondo + S(6); if (!primera) Ver(pestana);
     var ok = Boton(primera ? L.T("Empezar", "Start") : L.T("Listo", "Done"), Close); ok.SetBounds(S(20), y, S(472), S(38)); ok.Font = new Font(Font, FontStyle.Bold); ok.BackColor = Color.FromArgb(96, 70, 34); Controls.Add(ok); y += S(44);
     Parrafo(L.T("Para volver aquí: icono +1 junto al reloj, o Ctrl+Shift+E dentro del juego.  v", "To come back here: +1 icon by the clock, or Ctrl+Shift+E in game.  v") + Actualizador.Actual.ToString(3));
     int alto = y + S(6), max = Screen.PrimaryScreen.WorkingArea.Height - S(50);
@@ -478,10 +543,68 @@ class Ajustes : Form {
     else ClientSize = new Size(S(512), alto);
     PintarVista();
   }
-  void Titulo_(string t) { y += S(6); Controls.Add(new Label { Text = t, AutoSize = true, ForeColor = Claro, Font = new Font("Tahoma", S(16), GraphicsUnit.Pixel), Location = new Point(S(18), y) }); y += S(27); }
+  void Pagina(int arriba) { var p = new Panel { Bounds = new Rectangle(0, arriba, S(512), S(10)), BackColor = Fondo }; Controls.Add(p); paginas.Add(p); caja = p; y = 0; }
+  public void Ver(int n) {
+    pestana = n; for (int i = 0; i < paginas.Count; i++) { paginas[i].Visible = i == n; solapas[i].BackColor = i == n ? Color.FromArgb(110, 80, 38) : Color.FromArgb(40, 32, 21); }
+  }
+  void Controles(bool primera) {
+    if (primera) Titulo_(L.T("Controles", "Controls"));
+    Fila2(Boton(L.T("Mi mouse tiene botones laterales", "My mouse has side buttons"), () => Preset(6, 5, 0)), Boton(L.T("Solo teclado (F8 y F7)", "Keyboard only (F8 and F7)"), () => Preset(119, 118, 0)));
+    string[] ac = { L.T("Sumar un material", "Add a material"), L.T("Deshacer", "Undo"), L.T("Terminar la vuelta", "Finish the run"), L.T("Iniciar o parar el bono", "Start or stop the buff") };
+    for (int i = 0; i < (primera ? 3 : 4); i++) { int n = i; bTecla[i] = Boton("", () => Capturar(n)); Fila(ac[i], bTecla[i]); }
+    nota = Parrafo("", 3); PintarTeclas();
+  }
+  void Material_(bool primera) {
+    if (primera) Titulo_(L.T("Qué cuentas", "What you count"));
+    cajaMaterial = Campo(L.T("Nombre del material", "Material name"), d.Material, t => d.Material = t);
+    var ic = new Panel { Size = new Size(S(290), S(30)) };
+    var b1 = Boton(L.T("Subir foto...", "Upload photo..."), () => app.CambiarFoto(this)); b1.SetBounds(0, 0, S(200), S(30));
+    var b2 = Boton(L.T("Quitar", "Remove"), () => { d.Icono = ""; Cambio(); }); b2.SetBounds(S(208), 0, S(82), S(30));
+    ic.Controls.Add(b1); ic.Controls.Add(b2); Fila(L.T("Foto del material", "Material photo"), ic);
+    cajaMeta = Campo(L.T("Meta (vacío: sin meta)", "Goal (empty: no goal)"), d.Meta == 0 ? "" : d.Meta.ToString(), t => { int n; d.Meta = int.TryParse(t, out n) ? n : 0; }); SoloNumeros(cajaMeta, 6);
+    Campo(L.T("Título (mapa, jefe...)", "Title (map, boss...)"), d.TituloP, t => d.TituloP = t);
+    if (primera) return;
+    Campo(L.T("Nombre de las vueltas", "Name for runs"), d.Vueltas, t => d.Vueltas = t); Campo(L.T("Nombre de la racha", "Name for the dry streak"), d.Racha, t => d.Racha = t);
+    bRegistro = Boton("", () => app.VerRegistro(this)); Fila(L.T("Farmeos anteriores", "Previous farming"), bRegistro); PintarRegistro();
+    Fila("", Boton(L.T("Partir de cero", "Start over"), app.ConfirmarCero));
+  }
+  void Avisos_() {
+    Titulo_(L.T("Bono (elixir, comida, pergamino...)", "Buff (elixir, food, scroll...)"));
+    Campo(L.T("Nombre", "Name"), d.BonoNombre, t => d.BonoNombre = t);
+    SoloNumeros(Campo(L.T("Duración en minutos", "Length in minutes"), d.BonoMin.ToString(), t => { int n; d.BonoMin = int.TryParse(t, out n) && n > 0 ? n : 30; }), 3);
+    bBono = Boton("", () => { app.AlternarBono(); }); Fila("", bBono); PintarBono();
+    Titulo_(L.T("Cierre del evento", "Event ending"));
+    Campo(L.T("Nombre", "Name"), d.EventoNombre, t => d.EventoNombre = t);
+    var f = new DateTimePicker { Format = DateTimePickerFormat.Custom, CustomFormat = "dd-MM-yyyy   HH:mm", ShowCheckBox = true, Size = new Size(S(290), S(26)), Value = d.Evento == DateTime.MinValue ? DateTime.Today.AddDays(7).AddHours(20) : d.Evento };
+    f.Checked = d.Evento != DateTime.MinValue; f.ValueChanged += (o, e) => { d.Evento = f.Checked ? new DateTime(f.Value.Year, f.Value.Month, f.Value.Day, f.Value.Hour, f.Value.Minute, 0) : DateTime.MinValue; d.Guardar(); };
+    Fila(L.T("Termina (hora de tu PC)", "Ends (your PC's time)"), f);
+    Parrafo(L.T("Avisa 1 día, 1 hora y 10 minutos antes.", "Alerts 1 day, 1 hour and 10 minutes before."));
+    Titulo_(L.T("Otros", "Other"));
+    var hora = Campo(L.T("Hora del reinicio diario", "Daily reset time"), d.DiarioHora == "" ? d.DiarioHora = Avisos.HoraDiaria() : d.DiarioHora, t => { TimeSpan h; if (Regex.IsMatch(t, @"^\d{1,2}:\d\d$") && TimeSpan.TryParse(t, out h)) d.DiarioHora = t; }); hora.MaxLength = 5;
+    Marca(L.T("Avisar el reinicio diario", "Alert me about the daily reset"), d.Diario, v => { d.Diario = v; d.Guardar(); });
+    Marca(L.T("Avisar con sonido", "Play a sound"), d.Sonido, v => { d.Sonido = v; d.Guardar(); if (v) Avisos.Sonar(); });
+  }
+  void Panel_1() {
+    var idi = Lista(); idi.Items.Add("Español"); idi.Items.Add("English"); idi.SelectedIndex = L.Ingles ? 1 : 0;
+    idi.SelectedIndexChanged += (o, e) => { string i = idi.SelectedIndex == 1 ? "en" : "es"; BeginInvoke((Action)(() => app.CambiarIdioma(i))); };
+    Fila(L.T("Idioma", "Language"), idi);
+    var tam = new TrackBar { Minimum = 12, Maximum = 32, Value = Math.Max(12, Math.Min(32, (int)Math.Round(d.Tamano * 20))), TickStyle = TickStyle.None, AutoSize = false, Size = new Size(S(290), S(28)), BackColor = Fondo };
+    tam.ValueChanged += (o, e) => { d.Tamano = tam.Value / 20.0; Cambio(); }; Fila(L.T("Tamaño", "Size"), tam);
+    var juego = Lista(); LlenarJuegos(juego); Fila(L.T("Contar dentro de", "Count inside"), juego);
+    Marca(L.T("Los clics atraviesan el panel y llegan al juego", "Clicks go through the panel to the game"), d.Atravesar, v => { d.Atravesar = v; app.Panel.Estilo(); d.Guardar(); });
+    bMover = Boton(L.T("Mover panel", "Move panel"), () => app.Mover());
+    Fila2(bMover, Boton(L.T("Volver a su lugar", "Reset position"), () => { d.X = 0.7; d.Y = 0.8667; Cambio(); }));
+    var obs = Boton(L.T("Copiar enlace para OBS", "Copy OBS link"), CopiarOBS); obs.SetBounds(S(20), y, S(472), S(30)); caja.Controls.Add(obs); y += S(36);
+  }
+  void Marca(string t, bool v, Action<bool> poner) {
+    var c = new CheckBox { Text = t, Checked = v, AutoSize = true, Location = new Point(S(20), y + S(2)) }; c.CheckedChanged += (o, e) => poner(c.Checked); caja.Controls.Add(c); y += S(28);
+  }
+  static void SoloNumeros(TextBox t, int max) { t.MaxLength = max; t.KeyPress += (o, e) => { if (!char.IsControl(e.KeyChar) && !char.IsDigit(e.KeyChar)) e.Handled = true; }; }
+  public void PintarBono() { if (bBono != null) { string c = app.Av == null ? null : app.Av.Cuenta(DateTime.Now); string t = c == null ? L.T("Iniciar ahora", "Start now") : L.T("Parar  (", "Stop  (") + c + ")"; if (bBono.Text != t) bBono.Text = t; } }
+  void Titulo_(string t) { y += S(6); caja.Controls.Add(new Label { Text = t, AutoSize = true, ForeColor = Claro, Font = new Font("Tahoma", S(16), GraphicsUnit.Pixel), Location = new Point(S(18), y) }); y += S(27); }
   Label Parrafo(string t, int lineas = 0) {
     int h = lineas > 0 ? S(17) * lineas : TextRenderer.MeasureText(t, Font, new Size(S(472), 999), TextFormatFlags.WordBreak).Height + S(2);
-    var l = new Label { Text = t, ForeColor = Color.FromArgb(180, 158, 112), Bounds = new Rectangle(S(18), y, S(476), h) }; Controls.Add(l); y += h + S(2); return l;
+    var l = new Label { Text = t, ForeColor = Color.FromArgb(180, 158, 112), Bounds = new Rectangle(S(18), y, S(476), h) }; caja.Controls.Add(l); y += h + S(2); return l;
   }
   Button Boton(string t, Action a) {
     var b = new BotonB { Text = t, FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(58, 44, 26), ForeColor = Color.FromArgb(246, 227, 180), Size = new Size(S(290), S(30)), Cursor = Cursors.Hand, UseVisualStyleBackColor = false };
@@ -490,24 +613,25 @@ class Ajustes : Form {
   }
   class BotonB : Button { public BotonB() { SetStyle(ControlStyles.Selectable, false); } }   // sin foco: el teclado no los activa mientras se elige una tecla
   void Fila(string t, Control c) {
-    Controls.Add(new Label { Text = t, AutoSize = false, TextAlign = ContentAlignment.MiddleLeft, Bounds = new Rectangle(S(18), y, S(180), S(30)) });
-    c.Location = new Point(S(202), y + (S(30) - c.Height) / 2); Controls.Add(c); y += S(35);
+    if (t != "") caja.Controls.Add(new Label { Text = t, AutoSize = false, TextAlign = ContentAlignment.MiddleLeft, Bounds = new Rectangle(S(18), y, S(180), S(30)) });
+    c.Location = new Point(S(202), y + (S(30) - c.Height) / 2); caja.Controls.Add(c); y += S(35);
   }
   ComboBox Lista() { return new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(14, 12, 9), ForeColor = Claro, Size = new Size(S(290), S(28)) }; }
-  void Fila2(Control a, Control b) { a.SetBounds(S(20), y, S(232), S(30)); b.SetBounds(S(260), y, S(232), S(30)); Controls.Add(a); Controls.Add(b); y += S(36); }
+  void Fila2(Control a, Control b) { a.SetBounds(S(20), y, S(232), S(30)); b.SetBounds(S(260), y, S(232), S(30)); caja.Controls.Add(a); caja.Controls.Add(b); y += S(36); }
   TextBox Campo(string t, string v, Action<string> poner) {
     var x = new TextBox { Text = v, MaxLength = 28, BorderStyle = BorderStyle.FixedSingle, BackColor = Color.FromArgb(14, 12, 9), ForeColor = Claro, Width = S(290) };
     x.TextChanged += (o, e) => { poner(x.Text); Cambio(); }; Fila(t, x); return x;
   }
   void Cambio() { d.Guardar(); app.Panel.Pintar(); PintarVista(); }
   public void PintarVista() {
-    float e = k; var viejo = vista.Image; var demo = pintor.Dibujar(e); vista.Image = demo; if (viejo != null) viejo.Dispose();
+    float e = k; var viejo = vista.Image; var demo = pintor.Dibujar(e, null, 1, 1, app.Panel.Cuenta); vista.Image = demo; if (viejo != null) viejo.Dispose();
   }
   void Preset(int sumar, int des, int vuelta) { capturando = -1; d.TSumar = sumar; d.TDeshacer = des; d.TVuelta = vuelta; PintarTeclas(); d.Guardar(); }
   void PintarTeclas() {
     int[] t = { d.TSumar, d.TDeshacer, d.TVuelta };
     for (int i = 0; i < 3; i++) bTecla[i].Text = Datos.Nombre(t[i]);
-    bool chat = t.Any(Datos.SeEscribe);
+    if (bTecla[3] != null) bTecla[3].Text = d.TBono == 0 ? L.T("Sin tecla", "No key") : Datos.Nombre(d.TBono);
+    bool chat = t.Any(Datos.SeEscribe) || Datos.SeEscribe(d.TBono);
     nota.Text = chat ? L.T("Ojo: esa tecla también contará cuando escribas en el chat del juego. Una como F8 es más segura.", "Careful: that key will also count when you type in the game chat. One like F8 is safer.")
       : L.T("Haz clic en un control y aprieta la tecla o botón que quieras. En \"Terminar la vuelta\", Esc vuelve a mantener la de sumar.", "Click a control and press the key or button you want. In \"Finish the run\", Esc goes back to holding the add key.");
     nota.ForeColor = chat ? Color.FromArgb(255, 150, 110) : Color.FromArgb(180, 158, 112);
@@ -518,13 +642,14 @@ class Ajustes : Form {
     int t = Win.Tecla();
     if (soltar) { if (t == 0) soltar = false; return; }
     if (t == 0) return;
-    if (t != 27) d.Asignar(capturando, t); else if (capturando == 2) d.Asignar(2, 0);
+    if (capturando == 3) d.TBono = t == 27 || t == d.TSumar || t == d.TDeshacer || t == d.TVuelta ? 0 : t;
+    else if (t != 27) { d.Asignar(capturando, t); if (t == d.TBono) d.TBono = 0; } else if (capturando == 2) d.Asignar(2, 0);
     capturando = -1; PintarTeclas(); d.Guardar();
   }
   protected override bool ProcessCmdKey(ref Message m, Keys t) { return Capturando || base.ProcessCmdKey(ref m, t); }
   public void PintarMover() { if (bMover != null) bMover.Text = app.Panel.Moviendo ? L.T("Fijar aquí", "Lock here") : L.T("Mover panel", "Move panel"); }
   void PintarRegistro() { if (bRegistro != null) bRegistro.Text = L.T("Ver registro (", "View log (") + d.Anteriores.Count + ")"; }
-  public void Recargar() { if (cajaMaterial.Text != d.Material) cajaMaterial.Text = d.Material; PintarRegistro(); PintarVista(); }
+  public void Recargar() { if (cajaMaterial.Text != d.Material) cajaMaterial.Text = d.Material; string m = d.Meta == 0 ? "" : d.Meta.ToString(); if (cajaMeta.Text != m) cajaMeta.Text = m; PintarRegistro(); PintarVista(); }
   void LlenarJuegos(ComboBox c) {
     c.Items.Add(L.T("Drakensang (automático)", "Drakensang (automatic)")); c.SelectedIndex = 0;
     var l = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -689,8 +814,8 @@ class Lienzo : Control {
 
 // ---------- Cambio la foto: ¿es un material nuevo?
 class EsNuevo : Ventana {
-  readonly TextBox nombre; public string Nombre { get { return nombre.Text.Trim() == "" ? L.T("Materiales", "Materials") : nombre.Text.Trim(); } }
-  public EsNuevo(Datos d, Image foto) : base("DSO Counter", 460, 372) {
+  readonly TextBox nombre, meta; public int Meta { get { int n; return int.TryParse(meta.Text, out n) ? Math.Max(0, n) : 0; } } public string Nombre { get { return nombre.Text.Trim() == "" ? L.T("Materiales", "Materials") : nombre.Text.Trim(); } }
+  public EsNuevo(Datos d, Image foto) : base("DSO Counter", 460, 402) {
     Texto(L.T("¿Es un material nuevo?", "Is this a new material?"), 18, 14, 424, 28, Claro, 20, ContentAlignment.MiddleCenter);
     using (var a = AbrirFoto(d, d.Icono)) Marco(a, 72, 56, 92);
     Marco(foto, 290, 56, 92); Texto(">", 178, 84, 104, 40, Tenue, 32, ContentAlignment.MiddleCenter);
@@ -699,25 +824,29 @@ class EsNuevo : Ventana {
     Texto(L.T("Foto nueva", "New photo"), 238, 160, 204, 18, Claro, 13, ContentAlignment.MiddleCenter);
     Texto(L.T("Nombre del material nuevo:", "New material name:"), 20, 212, 200, 24, ForeColor, 13, ContentAlignment.MiddleLeft);
     nombre = new TextBox { MaxLength = 28, BorderStyle = BorderStyle.FixedSingle, BackColor = Color.FromArgb(14, 12, 9), ForeColor = Claro, Bounds = new Rectangle(S(222), S(212), S(218), S(24)) }; Controls.Add(nombre);
-    Texto(L.T("Si es nuevo, el panel parte de cero y el anterior queda en el registro con su foto y sus vueltas.", "If it's new, the panel starts from zero and the previous one is kept in the log with its photo and runs."), 20, 246, 422, 36, Tenue);
-    AcceptButton = Boton(L.T("Sí, es nuevo", "Yes, it's new"), 20, 288, 204, 38, () => DialogResult = DialogResult.Yes, true);
-    Boton(L.T("No, solo cambio la foto", "No, just the photo"), 236, 288, 204, 38, () => DialogResult = DialogResult.No);
-    Texto(L.T("Cierra esta ventana para cancelar.", "Close this window to cancel."), 20, 338, 420, 18, Tenue, 13, ContentAlignment.MiddleCenter);
+    Texto(L.T("Meta (opcional):", "Goal (optional):"), 20, 242, 200, 24, ForeColor, 13, ContentAlignment.MiddleLeft);
+    meta = new TextBox { MaxLength = 6, BorderStyle = BorderStyle.FixedSingle, BackColor = Color.FromArgb(14, 12, 9), ForeColor = Claro, Bounds = new Rectangle(S(222), S(242), S(218), S(24)) }; Controls.Add(meta);
+    meta.KeyPress += (o, e) => { if (!char.IsControl(e.KeyChar) && !char.IsDigit(e.KeyChar)) e.Handled = true; };
+    Texto(L.T("Si es nuevo, el panel parte de cero y el anterior queda en el registro con su foto y sus vueltas.", "If it's new, the panel starts from zero and the previous one is kept in the log with its photo and runs."), 20, 276, 422, 36, Tenue);
+    AcceptButton = Boton(L.T("Sí, es nuevo", "Yes, it's new"), 20, 318, 204, 38, () => DialogResult = DialogResult.Yes, true);
+    Boton(L.T("No, solo cambio la foto", "No, just the photo"), 236, 318, 204, 38, () => DialogResult = DialogResult.No);
+    Texto(L.T("Cierra esta ventana para cancelar.", "Close this window to cancel."), 20, 368, 420, 18, Tenue, 13, ContentAlignment.MiddleCenter);
   }
 }
 
 // ---------- Registro de materiales anteriores
 class Registro : Ventana {
   public Anterior Elegido;
-  public Registro(Datos d) : base(L.T("Materiales anteriores", "Previous materials"), 540, d.Anteriores.Count == 0 ? 90 : Math.Min(5, d.Anteriores.Count) * 78 + 20) {
-    if (d.Anteriores.Count == 0) { Texto(L.T("Aún no hay materiales anteriores. Cuando cambies de material, el que tenías quedará aquí.", "No previous materials yet. When you change materials, the one you had will be kept here."), 20, 24, 500, 40, Tenue); return; }
+  public Registro(Datos d) : base(L.T("Farmeos anteriores", "Previous farming"), 540, d.Anteriores.Count == 0 ? 90 : Math.Min(5, d.Anteriores.Count) * 78 + 20) {
+    if (d.Anteriores.Count == 0) { Texto(L.T("Aún no hay nada. Cuando cambies de material o partas de cero, lo que llevabas quedará aquí.", "Nothing yet. When you change materials or start over, what you had will be kept here."), 20, 24, 500, 40, Tenue); return; }
     AutoScroll = true; int y = 14;
     foreach (var x in d.Anteriores) {
       var a = x;
       using (var f = AbrirFoto(d, a.Foto)) Marco(f, 16, y, 56);
       Texto(a.Nombre + (string.IsNullOrEmpty(a.Titulo) ? "" : "  ·  " + a.Titulo), 92, y + 4, 310, 18, Claro);
-      Texto(a.Total + L.T(" en ", " in ") + a.Rondas.Count + " " + d.Vueltas.ToLower() + (a.Rondas.Count > 0 ? "  (" + (a.Total / (double)a.Rondas.Count).ToString("0.##") + L.T(" por vuelta)", " per run)") : ""), 92, y + 24, 310, 18, ForeColor);
-      Texto(a.Desde == a.Hasta ? a.Hasta : a.Desde + L.T(" al ", " to ") + a.Hasta, 92, y + 43, 310, 18, Tenue);
+      Texto(a.Total + L.T(" en ", " in ") + a.Rondas.Count + " " + d.Vueltas.ToLower() + (a.Rondas.Count > 0 ? "  (" + (a.Total / (double)a.Rondas.Count).ToString("0.##") + L.T(" por vuelta)", " per run)") : "") + (a.Meta > 0 ? L.T("  meta ", "  goal ") + a.Meta : ""), 92, y + 24, 310, 18, ForeColor);
+      int tip = Datos.Tipica(a.Tiempos); double ph = Datos.PorHora(a.Rondas, a.Tiempos ?? new List<int>());
+      Texto((a.Desde == a.Hasta ? a.Hasta : a.Desde + L.T(" al ", " to ") + a.Hasta) + (tip > 0 ? "   ·   " + Datos.Reloj(tip) + L.T(" c/u,  ", " each,  ") + ph.ToString("0.#") + L.T(" por hora", " per hour") : ""), 92, y + 43, 310, 18, Tenue);
       Boton(L.T("Retomar", "Resume"), 412, y + 14, 100, 32, () => { Elegido = a; DialogResult = DialogResult.OK; }); y += 78;
     }
   }
@@ -754,8 +883,9 @@ class App : ApplicationContext {
   static readonly Regex JUEGO = new Regex("^(dro_client|thinclient|drakensang)", RegexOptions.IgnoreCase);
   static readonly Regex OTROS = new Regex("^(chrome|msedge|firefox|zen|opera|opera_gx|brave|vivaldi|explorer|obs64|obs32|discord|claude|notepad|code|powershell|steam|steamwebhelper)$", RegexOptions.IgnoreCase);
 
+  public Avisos Av; readonly Stopwatch cron = new Stopwatch(); readonly Queue<string> cola = new Queue<string>(); int colaHasta;   // cron: solo corre con el juego al frente
   public App(Datos d, EventWaitHandle s) {
-    D = d; senal = s; pintor = new Pintor(d); Panel = new Panel_(d, pintor); MainForm = null;
+    D = d; senal = s; pintor = new Pintor(d); Panel = new Panel_(d, pintor); Av = new Avisos(d); MainForm = null;
     PrepararOBS(); D.Guardar();
     if (D.Idioma == "") using (var e = new ElegirIdioma()) { e.ShowDialog(); D.PonerIdioma(e.Elegido); }
     bandeja = new NotifyIcon { Icon = Icono, Text = "DSO Counter", ContextMenuStrip = Menu_(), Visible = true };
@@ -829,30 +959,41 @@ class App : ApplicationContext {
     else if (Panel.Moviendo) { avisoVersion = false; bandeja.ShowBalloonTip(3000, L.T("Mover panel", "Move panel"), L.T("Arrástralo y elige de nuevo \"Mover panel\" para fijarlo.", "Drag it, then choose \"Move panel\" again to lock it."), ToolTipIcon.None); }
   }
   public void ConfirmarCero() {
-    if (MessageBox.Show(L.T("¿Borrar las vueltas de esta sesión? El resumen queda en historial.txt.", "Clear this session's runs? A summary is kept in historial.txt."), "DSO Counter", MessageBoxButtons.YesNo) == DialogResult.Yes) { D.Reiniciar(); Refrescar(); }
+    if (MessageBox.Show(L.T("¿Borrar las vueltas de esta sesión? Quedan guardadas en Farmeos anteriores.", "Clear this session's runs? They are kept in Previous farming."), "DSO Counter", MessageBoxButtons.YesNo) == DialogResult.Yes) { D.Reiniciar(); cron.Restart(); Refrescar(); if (aj != null) aj.Recargar(); }
   }
   // foto nueva: recortar, y si ya habia un material, preguntar si es otro
   public void CambiarFoto(IWin32Window dueno) {
     Bitmap foto;
     using (var r = new Recortar(D, pintor)) { if (r.ShowDialog(dueno) != DialogResult.OK) return; foto = r.Resultado; }
     using (foto) {
-      string nombre = null;
+      string nombre = null; int meta = 0;
       if (D.HayProgreso || D.Icono != "") using (var p = new EsNuevo(D, foto)) {
         var q = p.ShowDialog(dueno);
         if (q == DialogResult.Cancel) return;
-        if (q == DialogResult.Yes) nombre = p.Nombre;
+        if (q == DialogResult.Yes) { nombre = p.Nombre; meta = p.Meta; }
       }
       string n = "icono-" + DateTime.Now.ToString("yyyyMMddHHmmss") + ".png";
       try { foto.Save(D.Ruta(n), ImageFormat.Png); }
       catch (Exception e) { MessageBox.Show(L.T("No pude guardar la foto: ", "Could not save the photo: ") + e.Message, "DSO Counter"); return; }
-      if (nombre != null) D.MaterialNuevo(nombre, n); else D.Icono = n;
+      if (nombre != null) { D.MaterialNuevo(nombre, n, meta); cron.Restart(); } else D.Icono = n;
     }
     Refrescar(); if (aj != null) aj.Recargar();
   }
   public void VerRegistro(IWin32Window dueno) {
-    using (var r = new Registro(D)) if (r.ShowDialog(dueno) == DialogResult.OK) { D.Retomar(r.Elegido); Refrescar(); if (aj != null) aj.Recargar(); }
+    using (var r = new Registro(D)) if (r.ShowDialog(dueno) == DialogResult.OK) { D.Retomar(r.Elegido); cron.Restart(); Refrescar(); if (aj != null) aj.Recargar(); }
   }
   void Salir() { reloj.Stop(); bandeja.Visible = false; D.Guardar(); ExitThread(); }
+  public void AlternarBono() { Av.Alternar(DateTime.Now); Panel.Cuenta = Av.Cuenta(DateTime.Now); Panel.Avisar(D.BonoNombre + (Av.Corriendo ? L.T(": en marcha", ": running") : L.T(": detenido", ": stopped"))); if (aj != null) { aj.PintarBono(); aj.PintarVista(); } }
+  void TicAvisos() {   // unas 4 veces por segundo
+    var ahora = DateTime.Now;
+    foreach (var t in Av.Revisar(ahora)) cola.Enqueue(t);
+    string c = Av.Cuenta(ahora);
+    if (c != Panel.Cuenta) { Panel.Cuenta = c; Panel.Pintar(); if (aj != null) { aj.PintarBono(); aj.PintarVista(); } }
+    if (cola.Count > 0 && Environment.TickCount - colaHasta > 0) {
+      string t = cola.Dequeue(); colaHasta = Environment.TickCount + 6500; if (D.Sonido) Avisos.Sonar();
+      if (enJuego) Panel.Avisar(t, 6000); else { avisoVersion = false; bandeja.ShowBalloonTip(6000, "DSO Counter", t, ToolTipIcon.None); }
+    }
+  }
   void Refrescar() { D.Guardar(); Panel.Pintar(); if (aj != null) aj.PintarVista(); }
 
   bool EsJuego(IntPtr v) {
@@ -882,6 +1023,8 @@ class App : ApplicationContext {
       vista = v; Capa();
     }
     Panel.Tic();
+    if (enJuego != cron.IsRunning) { if (enJuego) cron.Start(); else cron.Stop(); }
+    if (tics % 16 == 0) TicAvisos();
     if (desde.Elapsed.TotalHours >= 6) Buscar(false);
     if (avisar && !enJuego && aj == null) {   // nunca en medio de la partida
       avisar = false; avisoVersion = true;
@@ -891,6 +1034,7 @@ class App : ApplicationContext {
     if (aj != null && aj.Capturando) { aj.TicCaptura(); mantener.Reset(); return; }
     bool combo = Win.Abajo(0x11) && Win.Abajo(0x10);   // Ctrl + Shift
     Teclas(Win.Abajo(D.TSumar), Win.Abajo(D.TDeshacer), Win.Abajo(D.TVuelta), enJuego && !combo);
+    if (Recien("b", Win.Abajo(D.TBono)) && enJuego && !combo) AlternarBono();
     if (Recien("e", combo && Win.Abajo(0x45)) && enJuego) Abrir(false);
   }
   // Toque corto = material; mantenida = vuelta (o la vuelta con su propia tecla)
@@ -904,8 +1048,11 @@ class App : ApplicationContext {
     if (!sumar) { mantener.Reset(); Material(); }
     else if (mantener.ElapsedMilliseconds >= MANTENER_MS) { mantener.Reset(); Vuelta(); }
   }
-  void Material() { D.Sumar(); Panel.Animar(false); Refrescar(); }
-  void Vuelta() { D.Terminar(); Panel.Animar(true); Refrescar(); }
+  void Material() {
+    D.Sumar(); Panel.Animar(false); Refrescar();
+    if (D.Meta > 0 && D.Total + D.Pendiente == D.Meta) cola.Enqueue(D.Material + L.T(": ¡meta lista!", ": goal reached!"));
+  }
+  void Vuelta() { D.Terminar((int)cron.Elapsed.TotalSeconds); cron.Restart(); if (!enJuego) cron.Stop(); Panel.Animar(true); Refrescar(); }
 }
 
 static class Programa {
