@@ -1,0 +1,23 @@
+# Al subir una etiqueta como v1.2.0 compila el programa y lo publica. La app avisa sola a quienes ya la tienen.
+name: Release
+on:
+  push:
+    tags: ['v*.*.*']
+permissions:
+  contents: write
+jobs:
+  publicar:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Comprobar que la etiqueta coincide con la versión del código
+        run: grep -q "AssemblyFileVersion(\"${GITHUB_REF_NAME#v}.0\")" DSOCounter.cs
+      - name: Compilar
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mono-mcs libmono-system-windows-forms4.0-cil libmono-system-web-extensions4.0-cil
+          ./build.sh
+      - name: Publicar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" DSOCounter.exe --title "$GITHUB_REF_NAME" --notes-file CHANGES.md

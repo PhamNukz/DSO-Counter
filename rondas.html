@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>DSO Rondas</title>
+<style>
+  html,body{margin:0;background:transparent;overflow:hidden}
+  #p{position:relative;width:472px;height:143px;background:url(panel.png) 0 0/100% 100%;font-family:Tahoma,Verdana,sans-serif;color:#e5c88a;
+     text-shadow:0 0 3px #000,0 0 3px #000}
+  #titulo{position:absolute;left:130px;width:212px;top:7px;text-align:center;font-size:14px;line-height:18px;white-space:nowrap;overflow:hidden}
+  .d{position:absolute;top:31px;width:140px;text-align:center}
+  .t{font-size:12px;line-height:15px;white-space:nowrap}
+  .n{font-size:32px;line-height:38px;display:flex;justify-content:center;align-items:center;gap:6px}
+  #m{font-size:38px;color:#ffe9a8}
+  #icono{height:36px;width:36px;object-fit:contain;display:none}
+  #mas{font-size:20px;color:#7be07b}
+  .rojo{color:#ff7a62}
+  .r{position:absolute;top:92.5px;width:39px;height:39px;background-size:100% 100%;font-size:20px;font-weight:bold;line-height:38px;text-align:center}
+  .no{background-image:url(ranura-no.png);color:#ffb3a3}.si{background-image:url(ranura-si.png);color:#efffdc}
+  .nueva{animation:entra .5s ease-out}
+  @keyframes entra{from{transform:scale(1.9);opacity:0}}
+</style>
+</head>
+<body>
+<div id="p">
+  <div id="titulo"></div>
+  <div class="d" style="left:16px"><div class="t" id="tv"></div><div class="n" id="v"></div></div>
+  <div class="d" style="left:156px;width:160px"><div class="t" id="tm"></div><div class="n"><img id="icono" alt=""><span id="m"></span><span id="mas"></span></div></div>
+  <div class="d" style="left:316px"><div class="t" id="ts"></div><div class="n" id="s"></div></div>
+  <div id="fila"></div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+let antes = null, cuantas = null;
+function pintar(){
+  const d = Object.assign({rondas: [], pendiente: 0, titulo: "Farmeo", vueltas: "Vueltas", material: "Materiales", racha: "Sin drop", icono: ""}, window.RONDAS);
+  const clave = JSON.stringify(d);
+  if (clave === antes) return;
+  antes = clave;
+  $("titulo").textContent = d.titulo; $("tv").textContent = d.vueltas; $("tm").textContent = d.material; $("ts").textContent = d.racha;
+  $("icono").style.display = d.icono ? "block" : "none";
+  if (d.icono && $("icono").getAttribute("src") !== d.icono) $("icono").src = d.icono;
+  const ult = d.rondas.slice(-10);
+  $("fila").replaceChildren(...ult.map((n, i) => {
+    const c = document.createElement("div");
+    c.className = "r " + (n > 0 ? "si" : "no");
+    if (cuantas !== null && d.rondas.length > cuantas && i === ult.length - 1) c.className += " nueva";
+    c.style.left = 20.3 + i * 43.6 + "px"; c.textContent = n;
+    return c;
+  }));
+  cuantas = d.rondas.length;
+  let racha = 0;
+  if (!d.pendiente) for (let i = cuantas - 1; i >= 0 && d.rondas[i] === 0; i--) racha++;
+  $("v").textContent = cuantas;
+  $("m").textContent = d.rondas.reduce((a, b) => a + b, 0);
+  $("mas").textContent = d.pendiente ? "+" + d.pendiente : "";
+  $("s").textContent = racha; $("s").className = "n" + (racha >= 5 ? " rojo" : "");
+}
+function leer(){
+  const s = document.createElement("script");
+  s.src = "rondas.js?t=" + Date.now();
+  s.onload = () => { s.remove(); pintar(); };
+  s.onerror = () => s.remove();
+  document.head.append(s);
+}
+pintar(); leer(); setInterval(leer, 1000);
+</script>
+</body>
+</html>
