@@ -48,7 +48,9 @@ Everything can be changed in settings: **+1** icon by the clock, or Ctrl+Shift+E
 
 ## Publicar una versión / Releasing
 
-Cambia la versión en `DSOCounter.cs`, escribe los cambios en `CHANGES.md` y sube la etiqueta (`v1.2.0`). / Bump the version in `DSOCounter.cs`, write the changes in `CHANGES.md` and push the tag (`v1.2.0`).
+Cambia la versión en `DSOCounter.cs`, escribe los cambios en `CHANGES.md`, súbelo y usa *Actions → Release → Run workflow*.
+
+Bump the version in `DSOCounter.cs`, write the changes in `CHANGES.md`, push, then use *Actions → Release → Run workflow*.
 
 ---
 Proyecto de fans, sin relación con Bigpoint. Drakensang Online y sus gráficos pertenecen a Bigpoint GmbH.

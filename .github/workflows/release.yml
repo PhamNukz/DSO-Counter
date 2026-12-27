@@ -1,17 +1,19 @@
-# Al subir una etiqueta como v1.2.0 compila el programa y lo publica. La app avisa sola a quienes ya la tienen.
+# En GitHub: Actions > Release > Run workflow. Compila la versión que indica el código y la publica.
+# La app avisa sola a quienes ya la tienen.
 name: Release
-on:
-  push:
-    tags: ['v*.*.*']
+on: workflow_dispatch
 permissions:
   contents: write
 jobs:
-  publicar:
+  release:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Comprobar que la etiqueta coincide con la versión del código
-        run: grep -q "AssemblyFileVersion(\"${GITHUB_REF_NAME#v}.0\")" DSOCounter.cs
+      - name: Leer la versión
+        run: |
+          v=$(sed -n 's/.*AssemblyFileVersion("\([0-9]*\.[0-9]*\.[0-9]*\)\.0").*/\1/p' DSOCounter.cs)
+          test -n "$v"
+          echo "TAG=v$v" >> "$GITHUB_ENV"
       - name: Compilar
         run: |
           sudo apt-get update
@@ -20,4 +22,4 @@ jobs:
       - name: Publicar
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" DSOCounter.exe --title "$GITHUB_REF_NAME" --notes-file CHANGES.md
+        run: gh release create "$TAG" DSOCounter.exe --target "$GITHUB_SHA" --title "DSO Counter ${TAG#v}" --notes-file CHANGES.md
