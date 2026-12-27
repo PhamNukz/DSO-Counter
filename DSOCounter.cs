@@ -23,8 +23,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("DSO Counter")]
 [assembly: AssemblyProduct("DSO Counter")]
 [assembly: AssemblyDescription("Run and material counter for Drakensang Online")]
-[assembly: AssemblyVersion("1.1.0.0")]
-[assembly: AssemblyFileVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyFileVersion("1.2.0.0")]
 
 // Idioma: cada texto va en el codigo como L.T("español", "inglés")
 static class L {
@@ -87,11 +87,19 @@ static class Win {
   public static void PonerCursor() { SetCursor(copia != IntPtr.Zero ? copia : LoadCursor(IntPtr.Zero, (IntPtr)32512)); }
 }
 
+// Un material anterior, con sus vueltas. Se guardan en materiales.json
+class Anterior {
+  public string Nombre { get; set; } public string Foto { get; set; } public string Titulo { get; set; }
+  public string Desde { get; set; } public string Hasta { get; set; } public List<int> Rondas { get; set; } public int Pendiente { get; set; }
+  public int Total { get { return Rondas.Sum() + Pendiente; } }
+}
+
 // ---------- Datos: vueltas, textos, controles. Se guardan en contador.json
 class Datos {
   public List<int> Rondas = new List<int>();
   public int Pendiente;
-  public string TituloP = "Farmeo", Vueltas = "Vueltas", Material = "Materiales", Racha = "Sin drop", Icono = "", Juego = "";
+  public string TituloP = "Farmeo", Vueltas = "Vueltas", Material = "Materiales", Racha = "Sin drop", Icono = "", Juego = "", Desde = "";
+  public List<Anterior> Anteriores = new List<Anterior>();
   public int TSumar = 6, TDeshacer = 5, TVuelta = 0;   // TVuelta 0 = mantener la de sumar
   public double Tamano = 1, X = 0.7, Y = 0.8667;
   public string Idioma = "";                           // "es", "en" o "" si todavia no se elige
@@ -99,7 +107,9 @@ class Datos {
   public readonly string Carpeta;
   static readonly UTF8Encoding UTF8 = new UTF8Encoding(false);
 
-  public Datos(string carpeta) { Carpeta = carpeta; Directory.CreateDirectory(carpeta); Cargar(); }
+  public Datos(string carpeta) { Carpeta = carpeta; Directory.CreateDirectory(carpeta); Cargar();
+    try { Anteriores = new JavaScriptSerializer().Deserialize<List<Anterior>>(File.ReadAllText(Ruta("materiales.json"))) ?? Anteriores; Anteriores.RemoveAll(a => a == null || a.Rondas == null); } catch { }
+  }
   public string Ruta(string n) { return Path.Combine(Carpeta, n); }
 
   void Cargar() {
@@ -111,7 +121,7 @@ class Datos {
       if (!g.TryGetValue("cfg", out o)) return;
       var c = (IDictionary<string, object>)o;
       TituloP = Leer(c, "titulo", TituloP); Vueltas = Leer(c, "vueltas", Vueltas); Material = Leer(c, "material", Material);
-      Racha = Leer(c, "racha", Racha); Icono = Leer(c, "icono", Icono); Juego = Leer(c, "juego", Juego);
+      Racha = Leer(c, "racha", Racha); Icono = Leer(c, "icono", Icono); Juego = Leer(c, "juego", Juego); Desde = Leer(c, "desde", "");
       Tamano = Leer(c, "tamano", Tamano); X = Leer(c, "x", X); Y = Leer(c, "y", Y);
       Atravesar = Leer(c, "atravesar", Atravesar); Bienvenida = Leer(c, "bienvenida", false);
       Idioma = Leer(c, "idioma", ""); if (Idioma != "en" && Idioma != "es") Idioma = ""; L.Ingles = Idioma == "en";
@@ -130,7 +140,7 @@ class Datos {
       var cfg = new Dictionary<string, object> {
         {"titulo", TituloP}, {"vueltas", Vueltas}, {"material", Material}, {"racha", Racha}, {"icono", Icono}, {"juego", Juego},
         {"teclaMaterial", TSumar}, {"teclaDeshacer", TDeshacer}, {"teclaVuelta", TVuelta}, {"controles", 2},
-        {"tamano", Tamano}, {"x", X}, {"y", Y}, {"atravesar", Atravesar}, {"bienvenida", Bienvenida}, {"idioma", Idioma} };
+        {"tamano", Tamano}, {"x", X}, {"y", Y}, {"atravesar", Atravesar}, {"bienvenida", Bienvenida}, {"idioma", Idioma}, {"desde", Desde} };
       File.WriteAllText(Ruta("contador.json"), j.Serialize(new Dictionary<string, object> { {"rondas", Rondas}, {"pendiente", Pendiente}, {"cfg", cfg} }), UTF8);
       // esto es lo que lee rondas.html en OBS
       File.WriteAllText(Ruta("rondas.js"), "window.RONDAS = " + j.Serialize(new Dictionary<string, object> {
@@ -147,7 +157,21 @@ class Datos {
   static string Traducir(string v, string es, string en) { return v == es || v == en ? L.T(es, en) : v; }
   public int Total { get { return Rondas.Sum(); } }
   public int RachaActual { get { int r = 0; if (Pendiente == 0) for (int i = Rondas.Count - 1; i >= 0 && Rondas[i] == 0; i--) r++; return r; } }
-  public void Terminar() { Rondas.Add(Pendiente); Pendiente = 0; }
+  static string Hoy { get { return DateTime.Now.ToString("yyyy-MM-dd"); } }
+  public bool HayProgreso { get { return Rondas.Count > 0 || Pendiente > 0; } }
+  void GuardarAnteriores() { try { File.WriteAllText(Ruta("materiales.json"), new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Serialize(Anteriores), UTF8); } catch { } }
+  void Archivar() {   // el material actual pasa al registro
+    if (HayProgreso) Anteriores.Insert(0, new Anterior { Nombre = Material, Foto = Icono, Titulo = TituloP, Desde = Desde == "" ? Hoy : Desde, Hasta = Hoy, Rondas = new List<int>(Rondas), Pendiente = Pendiente });
+    Rondas.Clear(); Pendiente = 0; Desde = "";
+  }
+  public void MaterialNuevo(string nombre, string foto) { Archivar(); Material = nombre; Icono = foto; GuardarAnteriores(); Guardar(); }
+  public void Retomar(Anterior a) {
+    Anteriores.Remove(a); Archivar();
+    Material = a.Nombre; Icono = a.Foto ?? ""; TituloP = a.Titulo ?? TituloP; Desde = a.Desde ?? ""; Rondas = new List<int>(a.Rondas); Pendiente = a.Pendiente;
+    GuardarAnteriores(); Guardar();
+  }
+  public void Sumar() { if (Desde == "") Desde = Hoy; Pendiente++; }
+  public void Terminar() { if (Desde == "") Desde = Hoy; Rondas.Add(Pendiente); Pendiente = 0; }
   public void Deshacer() {   // quita un material marcado; si no hay, reabre la ultima vuelta
     if (Pendiente > 0) Pendiente--;
     else if (Rondas.Count > 0) { Pendiente = Rondas[Rondas.Count - 1]; Rondas.RemoveAt(Rondas.Count - 1); }
@@ -156,7 +180,7 @@ class Datos {
     if (Rondas.Count > 0) try {
       File.AppendAllText(Ruta("historial.txt"), string.Format("{0:yyyy-MM-dd HH:mm}  {1}  {5}: {2}  {3}: {4}\r\n", DateTime.Now, TituloP, Rondas.Count, Material, Total, Vueltas), UTF8);
     } catch { }
-    Rondas.Clear(); Pendiente = 0;
+    Rondas.Clear(); Pendiente = 0; Desde = "";
   }
   // accion: 0 sumar, 1 deshacer, 2 terminar vuelta. Si otra accion ya usaba la tecla, se intercambian
   public void Asignar(int accion, int k) {
@@ -189,12 +213,14 @@ class Pintor {
   readonly Datos d;
   readonly Image fondo = Recurso("panel.png"), no = Recurso("ranura-no.png"), si = Recurso("ranura-si.png");
   Image icono; string iconoVisto = "";
+  public Image Muestra;   // foto que se esta recortando, para la vista previa
   static readonly FontFamily fuente = Familia();
   static readonly Color Crema = Color.FromArgb(229, 200, 138);
 
   public Pintor(Datos d) { this.d = d; }
   static FontFamily Familia() { try { return new FontFamily("Tahoma"); } catch { return FontFamily.GenericSansSerif; } }
   public static Image Recurso(string n) { using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream(n)) return new Bitmap(s); }
+  public static Image Vacia() { return Recurso("ranura.png"); }
   public static Image Abrir(string ruta) { using (var m = new MemoryStream(File.ReadAllBytes(ruta))) using (var i = Image.FromStream(m)) return new Bitmap(i); }
 
   static GraphicsPath Letras(string t, float px, bool negrita) {
@@ -228,13 +254,18 @@ class Pintor {
       g.ScaleTransform(escala, escala);
       g.DrawImage(fondo, 0, 0, W, H);
       Texto(g, aviso ?? d.TituloP, 14, 236, 21, 196, Crema);
-      Texto(g, d.Vueltas, 12, 86, 43, 134, Crema);
-      Texto(g, d.Material, 12, 236, 43, 154, Crema);
-      Texto(g, d.Racha, 12, 386, 43, 134, Crema);
-      Texto(g, d.Rondas.Count.ToString(), 32, 86, 77, 130, Crema);
+      // con foto: foto, material, vueltas y racha. Sin foto: material al centro
+      if (d.Icono != iconoVisto) { iconoVisto = d.Icono; icono = null; try { if (d.Icono != "") icono = Abrir(d.Ruta(d.Icono)); } catch { } }
+      Image foto = Muestra ?? icono; bool f = foto != null;
+      float xm = f ? 150 : 236, xv = f ? 282 : 86, xr = f ? 396 : 386, wm = f ? 136 : 154, wo = f ? 108 : 134;
+      if (f) Foto(g, foto, 19, 32, 55);
+      Texto(g, d.Vueltas, 12, xv, 43, wo, Crema);
+      Texto(g, d.Material, 12, xm, 43, wm, Crema);
+      Texto(g, d.Racha, 12, xr, 43, wo, Crema);
+      Texto(g, d.Rondas.Count.ToString(), 32, xv, 77, wo, Crema);
       int r = d.RachaActual;
-      Texto(g, r.ToString(), 32, 386, 77, 130, r >= 5 ? Color.FromArgb(255, 122, 98) : Crema);
-      Centro(g, golpeMat);
+      Texto(g, r.ToString(), 32, xr, 77, wo, r >= 5 ? Color.FromArgb(255, 122, 98) : Crema);
+      Centro(g, golpeMat, xm, wm);
       int ini = Math.Max(0, d.Rondas.Count - 10);
       for (int i = 0; ini + i < d.Rondas.Count; i++) {
         int n = d.Rondas[ini + i]; bool ultima = ini + i == d.Rondas.Count - 1;
@@ -248,18 +279,23 @@ class Pintor {
     }
     return bmp;
   }
-  void Centro(Graphics g, float z) {
-    if (d.Icono != iconoVisto) { iconoVisto = d.Icono; icono = null; try { if (d.Icono != "") icono = Abrir(d.Ruta(d.Icono)); } catch { } }
+  // la foto, dentro de una ranura con marco de bronce
+  public static void Foto(Graphics g, Image foto, float x, float y, float l) {
+    float e = Math.Min(l / foto.Width, l / foto.Height), w = foto.Width * e, h = foto.Height * e;
+    using (var fondo = new SolidBrush(Color.FromArgb(20, 17, 12))) g.FillRectangle(fondo, x, y, l, l);
+    var est = g.Save(); g.SetClip(new RectangleF(x, y, l, l), CombineMode.Intersect);
+    g.DrawImage(foto, x + (l - w) / 2, y + (l - h) / 2, w, h); g.Restore(est);
+    using (var p = new Pen(Color.FromArgb(18, 10, 5), 3.4f)) g.DrawRectangle(p, x, y, l, l);
+    using (var p = new Pen(Color.FromArgb(176, 134, 80), 1.6f)) g.DrawRectangle(p, x, y, l, l);
+    using (var p = new Pen(Color.FromArgb(120, 0, 0, 0), 1)) g.DrawRectangle(p, x + 1.5f, y + 1.5f, l - 3, l - 3);
+  }
+  void Centro(Graphics g, float z, float cx, float max) {
     string t = d.Total.ToString(), mas = d.Pendiente > 0 ? "+" + d.Pendiente : "";
-    float a = Ancho(t, 36), b = mas == "" ? 0 : Ancho(mas, 20) + 8, c = icono == null ? 0 : 43, total = a + b + c, k = Math.Min(1, 152 / total) * z;
+    float a = Ancho(t, 36), b = mas == "" ? 0 : Ancho(mas, 20) + 8, total = a + b, k = Math.Min(1, max / total) * z;
     var est = g.Save();
-    g.TranslateTransform(236, 66); g.ScaleTransform(k, k); g.TranslateTransform(-total / 2, 0);
-    if (icono != null) {
-      float e = Math.Min(36f / icono.Width, 36f / icono.Height), w = icono.Width * e, h = icono.Height * e;
-      g.DrawImage(icono, (36 - w) / 2, -h / 2, w, h);
-    }
-    Texto(g, t, 36, c, 12.5f, 999, Color.FromArgb(255, 233, 168), false, true);
-    if (mas != "") Texto(g, mas, 20, c + a + 8, 8, 999, Color.FromArgb(123, 224, 123), false, true);
+    g.TranslateTransform(cx, 66); g.ScaleTransform(k, k); g.TranslateTransform(-total / 2, 0);
+    Texto(g, t, 36, 0, 12.5f, 999, Color.FromArgb(255, 233, 168), false, true);
+    if (mas != "") Texto(g, mas, 20, a + 8, 8, 999, Color.FromArgb(123, 224, 123), false, true);
     g.Restore(est);
   }
 }
@@ -385,7 +421,7 @@ class Actualizador {
 class Ajustes : Form {
   readonly Datos d; readonly Pintor pintor; readonly App app;
   readonly Button[] bTecla = new Button[3]; Label nota; readonly PictureBox vista = new PictureBox();
-  Button bMover; int capturando = -1; bool soltar; readonly float k; int y;
+  Button bMover, bRegistro; TextBox cajaMaterial; int capturando = -1; bool soltar; readonly float k; int y;
   static readonly Color Fondo = Color.FromArgb(28, 24, 18), Crema = Color.FromArgb(229, 200, 138), Claro = Color.FromArgb(255, 233, 168);
 
   int S(int v) { return (int)Math.Round(v * k); }
@@ -411,13 +447,14 @@ class Ajustes : Form {
     for (int i = 0; i < 3; i++) { int n = i; bTecla[i] = Boton("", () => Capturar(n)); Fila(ac[i], bTecla[i]); }
     nota = Parrafo("", 2); PintarTeclas();
     Titulo_(L.T("Qué cuentas", "What you count"));
-    Campo("Material", d.Material, t => d.Material = t);
+    cajaMaterial = Campo(L.T("Nombre del material", "Material name"), d.Material, t => d.Material = t);
     Campo(L.T("Título (mapa, jefe...)", "Title (map, boss...)"), d.TituloP, t => d.TituloP = t);
     if (!primera) { Campo(L.T("Nombre de las vueltas", "Name for runs"), d.Vueltas, t => d.Vueltas = t); Campo(L.T("Nombre de la racha", "Name for the dry streak"), d.Racha, t => d.Racha = t); }
     var ic = new Panel { Size = new Size(S(290), S(30)) };
-    var b1 = Boton(L.T("Elegir imagen...", "Choose image..."), ElegirIcono); b1.SetBounds(0, 0, S(200), S(30));
+    var b1 = Boton(L.T("Subir foto...", "Upload photo..."), () => app.CambiarFoto(this)); b1.SetBounds(0, 0, S(200), S(30));
     var b2 = Boton(L.T("Quitar", "Remove"), () => { d.Icono = ""; Cambio(); }); b2.SetBounds(S(208), 0, S(82), S(30));
-    ic.Controls.Add(b1); ic.Controls.Add(b2); Fila(L.T("Icono del material", "Material icon"), ic);
+    ic.Controls.Add(b1); ic.Controls.Add(b2); Fila(L.T("Foto del material", "Material photo"), ic);
+    if (!primera) { bRegistro = Boton("", () => app.VerRegistro(this)); Fila(L.T("Materiales anteriores", "Previous materials"), bRegistro); PintarRegistro(); }
     if (!primera) {
       Titulo_("Panel");
       var idi = Lista(); idi.Items.Add("Español"); idi.Items.Add("English"); idi.SelectedIndex = L.Ingles ? 1 : 0;
@@ -458,9 +495,9 @@ class Ajustes : Form {
   }
   ComboBox Lista() { return new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(14, 12, 9), ForeColor = Claro, Size = new Size(S(290), S(28)) }; }
   void Fila2(Control a, Control b) { a.SetBounds(S(20), y, S(232), S(30)); b.SetBounds(S(260), y, S(232), S(30)); Controls.Add(a); Controls.Add(b); y += S(36); }
-  void Campo(string t, string v, Action<string> poner) {
+  TextBox Campo(string t, string v, Action<string> poner) {
     var x = new TextBox { Text = v, MaxLength = 28, BorderStyle = BorderStyle.FixedSingle, BackColor = Color.FromArgb(14, 12, 9), ForeColor = Claro, Width = S(290) };
-    x.TextChanged += (o, e) => { poner(x.Text); Cambio(); }; Fila(t, x);
+    x.TextChanged += (o, e) => { poner(x.Text); Cambio(); }; Fila(t, x); return x;
   }
   void Cambio() { d.Guardar(); app.Panel.Pintar(); PintarVista(); }
   public void PintarVista() {
@@ -486,16 +523,8 @@ class Ajustes : Form {
   }
   protected override bool ProcessCmdKey(ref Message m, Keys t) { return Capturando || base.ProcessCmdKey(ref m, t); }
   public void PintarMover() { if (bMover != null) bMover.Text = app.Panel.Moviendo ? L.T("Fijar aquí", "Lock here") : L.T("Mover panel", "Move panel"); }
-  void ElegirIcono() {
-    using (var f = new OpenFileDialog { Filter = L.T("Imágenes", "Images") + "|*.png;*.jpg;*.jpeg;*.gif;*.bmp" }) {
-      if (f.ShowDialog(this) != DialogResult.OK) return;
-      try {
-        Pintor.Abrir(f.FileName).Dispose();
-        string n = "icono-" + DateTime.Now.ToString("yyyyMMddHHmmss") + Path.GetExtension(f.FileName).ToLower();
-        File.Copy(f.FileName, d.Ruta(n)); d.Icono = n; Cambio();
-      } catch { MessageBox.Show(this, L.T("No pude abrir esa imagen. Prueba con un PNG o JPG.", "I couldn't open that image. Try a PNG or JPG."), Text); }
-    }
-  }
+  void PintarRegistro() { if (bRegistro != null) bRegistro.Text = L.T("Ver registro (", "View log (") + d.Anteriores.Count + ")"; }
+  public void Recargar() { if (cajaMaterial.Text != d.Material) cajaMaterial.Text = d.Material; PintarRegistro(); PintarVista(); }
   void LlenarJuegos(ComboBox c) {
     c.Items.Add(L.T("Drakensang (automático)", "Drakensang (automatic)")); c.SelectedIndex = 0;
     var l = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -508,6 +537,189 @@ class Ajustes : Form {
     app.PrepararOBS();
     try { Clipboard.SetText(new Uri(d.Ruta("rondas.html")).AbsoluteUri); } catch { }
     MessageBox.Show(this, L.T("Enlace copiado. En OBS agrega una fuente \"Navegador\", pégalo en URL y usa ancho 472 y alto 143.", "Link copied. In OBS add a \"Browser\" source, paste it in URL and set width 472 and height 143."), "OBS");
+  }
+}
+
+// ---------- Base de las ventanas chicas: colores, escala y botones
+class Ventana : Form {
+  protected readonly float k; protected static readonly Color Claro = Color.FromArgb(255, 233, 168), Tenue = Color.FromArgb(180, 158, 112);
+  protected int S(float v) { return (int)Math.Round(v * k); }
+  protected Ventana(string titulo, int w, int h) {
+    using (var g = Graphics.FromHwnd(IntPtr.Zero)) k = g.DpiX / 96f;
+    Text = titulo; Icon = App.Icono; AutoScaleMode = AutoScaleMode.None; Font = new Font("Tahoma", S(13), GraphicsUnit.Pixel);
+    BackColor = Color.FromArgb(28, 24, 18); ForeColor = Color.FromArgb(229, 200, 138); FormBorderStyle = FormBorderStyle.FixedDialog;
+    MaximizeBox = MinimizeBox = false; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.CenterScreen; ClientSize = new Size(S(w), S(h));
+  }
+  protected Button Boton(string t, int x, int y, int w, int h, Action a, bool fuerte = false) {
+    var b = new Button { Text = t, FlatStyle = FlatStyle.Flat, BackColor = fuerte ? Color.FromArgb(96, 70, 34) : Color.FromArgb(58, 44, 26), ForeColor = Color.FromArgb(246, 227, 180), Bounds = new Rectangle(S(x), S(y), S(w), S(h)), Cursor = Cursors.Hand };
+    if (fuerte) b.Font = new Font(Font, FontStyle.Bold);
+    b.FlatAppearance.BorderColor = Color.FromArgb(168, 131, 74); b.FlatAppearance.MouseOverBackColor = Color.FromArgb(90, 68, 39);
+    b.Click += (o, e) => a(); Controls.Add(b); return b;
+  }
+  protected Label Texto(string t, int x, int y, int w, int h, Color c, int px = 13, ContentAlignment al = ContentAlignment.TopLeft) {
+    var l = new Label { Text = t, Bounds = new Rectangle(S(x), S(y), S(w), S(h)), ForeColor = c, TextAlign = al, UseMnemonic = false }; if (px != 13) l.Font = new Font("Tahoma", S(px), GraphicsUnit.Pixel); Controls.Add(l); return l;
+  }
+  protected PictureBox Marco(Image foto, int x, int y, int l) {
+    int n = S(l + 6); var b = new Bitmap(n, n);
+    using (var g = Graphics.FromImage(b)) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.SmoothingMode = SmoothingMode.AntiAlias; g.ScaleTransform(k, k);
+      if (foto != null) Pintor.Foto(g, foto, 3, 3, l); else using (var v = Pintor.Vacia()) g.DrawImage(v, 2, 2, l + 2, l + 2); }
+    var p = new PictureBox { Image = b, Bounds = new Rectangle(S(x), S(y), n, n) }; Controls.Add(p); return p;
+  }
+  protected static Image AbrirFoto(Datos d, string n) { try { return string.IsNullOrEmpty(n) ? null : Pintor.Abrir(d.Ruta(n)); } catch { return null; } }
+}
+
+// ---------- Subir y recortar la foto, con vista previa del panel
+class Recortar : Ventana {
+  readonly Pintor pintor; readonly PictureBox vista = new PictureBox(); readonly Lienzo lienzo; readonly Button usar, otra; readonly Label ayuda;
+  public Bitmap Resultado;
+  public Recortar(Datos d, Pintor p) : base(L.T("Foto del material", "Material photo"), 512, 612) {
+    pintor = p;
+    Texto(L.T("Así se verá:", "This is how it will look:"), 18, 10, 300, 18, Claro);
+    vista.Bounds = new Rectangle(S(20), S(32), S(472), S(143)); Controls.Add(vista);
+    lienzo = new Lienzo(k) { Bounds = new Rectangle(S(20), S(188), S(472), S(330)) }; Controls.Add(lienzo);
+    lienzo.Cambio += Previa; lienzo.Pedir += Elegir;
+    ayuda = Texto("", 18, 524, 476, 34, Tenue);
+    otra = Boton(L.T("Otra imagen...", "Another image..."), 20, 564, 150, 36, Elegir);
+    usar = Boton(L.T("Usar esta foto", "Use this photo"), 290, 564, 202, 36, Aceptar, true);
+    AllowDrop = true; KeyPreview = true;
+    DragEnter += (o, e) => { if (e.Data.GetDataPresent(DataFormats.FileDrop)) e.Effect = DragDropEffects.Copy; };
+    DragDrop += (o, e) => { var f = e.Data.GetData(DataFormats.FileDrop) as string[]; if (f != null && f.Length > 0) Cargar(f[0]); };
+    KeyDown += (o, e) => { if (e.Control && e.KeyCode == Keys.V) Pegar(); };
+    Previa();
+  }
+  void Elegir() {
+    using (var f = new OpenFileDialog { Filter = L.T("Imágenes", "Images") + "|*.png;*.jpg;*.jpeg;*.gif;*.bmp" }) if (f.ShowDialog(this) == DialogResult.OK) Cargar(f.FileName);
+  }
+  void Cargar(string ruta) {
+    try { using (var m = new MemoryStream(File.ReadAllBytes(ruta))) using (var i = Image.FromStream(m)) Poner(i); }
+    catch { MessageBox.Show(this, L.T("No pude abrir esa imagen. Prueba con un PNG o JPG.", "I couldn't open that image. Try a PNG or JPG."), Text); }
+  }
+  void Pegar() { try { using (var i = Clipboard.GetImage()) if (i != null) Poner(i); } catch { } }
+  public void Poner(Image i) {
+    try {   // fotos de celular: respetar la orientacion
+      if (i.PropertyIdList.Contains(0x112)) { int o = i.GetPropertyItem(0x112).Value[0]; i.RotateFlip(o == 3 ? RotateFlipType.Rotate180FlipNone : o == 6 ? RotateFlipType.Rotate90FlipNone : o == 8 ? RotateFlipType.Rotate270FlipNone : RotateFlipType.RotateNoneFlipNone); }
+    } catch { }
+    float e = Math.Min(1, 1600f / Math.Max(i.Width, i.Height));
+    var b = new Bitmap(Math.Max(1, (int)(i.Width * e)), Math.Max(1, (int)(i.Height * e)), PixelFormat.Format32bppArgb);
+    using (var g = Graphics.FromImage(b)) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.DrawImage(i, new Rectangle(0, 0, b.Width, b.Height)); }
+    lienzo.Poner(b);
+  }
+  void Previa() {
+    bool hay = lienzo.Imagen != null; usar.Enabled = hay; otra.Text = hay ? L.T("Otra imagen...", "Another image...") : L.T("Elegir imagen...", "Choose image...");
+    ayuda.Text = hay ? L.T("Arrastra el cuadro para centrarlo y sus bordes para recortar. La rueda del mouse también lo agranda o achica.", "Drag the box to center it and its edges to crop. The mouse wheel also makes it bigger or smaller.")
+      : L.T("También puedes pegar una captura con Ctrl+V.", "You can also paste a screenshot with Ctrl+V.");
+    var muestra = hay ? lienzo.Cortar(128) : null; var vieja = vista.Image;
+    pintor.Muestra = muestra; vista.Image = pintor.Dibujar(k); pintor.Muestra = null;
+    if (muestra != null) muestra.Dispose(); if (vieja != null) vieja.Dispose();
+  }
+  void Aceptar() { if (lienzo.Imagen == null) return; Resultado = lienzo.Cortar(256); DialogResult = DialogResult.OK; }
+}
+
+// La imagen con el cuadro de recorte. El cuadro siempre es cuadrado, como la ranura del panel
+class Lienzo : Control {
+  public Bitmap Imagen; public event Action Cambio, Pedir; readonly float k; RectangleF c; int agarre = -2; PointF desde; RectangleF antes;
+  // agarres: x e y de cada uno (-1 izquierda/arriba, 0 centro, 1 derecha/abajo)
+  static readonly int[,] G = { { -1, -1 }, { 0, -1 }, { 1, -1 }, { 1, 0 }, { 1, 1 }, { 0, 1 }, { -1, 1 }, { -1, 0 } };
+  public Lienzo(float k) { this.k = k; SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true); BackColor = Color.FromArgb(14, 12, 9); Cursor = Cursors.Hand; }
+  public void Poner(Bitmap b) {
+    if (Imagen != null) Imagen.Dispose(); Imagen = b; float l = Math.Min(b.Width, b.Height);
+    c = new RectangleF((b.Width - l) / 2, (b.Height - l) / 2, l, l); Cursor = Cursors.Default; Focus(); Avisar();
+  }
+  void Avisar() { Invalidate(); if (Cambio != null) Cambio(); }
+  float Z { get { return Math.Min((Width - 40 * k) / Imagen.Width, (Height - 40 * k) / Imagen.Height); } }
+  PointF O { get { return new PointF((Width - Imagen.Width * Z) / 2, (Height - Imagen.Height * Z) / 2); } }
+  RectangleF Pantalla { get { var o = O; float z = Z; return new RectangleF(o.X + c.X * z, o.Y + c.Y * z, c.Width * z, c.Height * z); } }
+  public Bitmap Cortar(int n) {
+    var b = new Bitmap(n, n, PixelFormat.Format32bppArgb);
+    using (var g = Graphics.FromImage(b)) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.PixelOffsetMode = PixelOffsetMode.HighQuality; float e = n / c.Width; g.DrawImage(Imagen, -c.X * e, -c.Y * e, Imagen.Width * e, Imagen.Height * e); }
+    return b;
+  }
+  void Fijar(float x, float y, float l) {   // el centro nunca sale de la imagen
+    float max = 1.6f * Math.Max(Imagen.Width, Imagen.Height), min = Math.Max(4, Math.Min(Imagen.Width, Imagen.Height) * .04f), n = Math.Max(min, Math.Min(max, l));
+    float cx = Math.Max(0, Math.Min(Imagen.Width, x + l / 2)), cy = Math.Max(0, Math.Min(Imagen.Height, y + l / 2));
+    c = new RectangleF(cx - n / 2, cy - n / 2, n, n); Avisar();
+  }
+  int Sobre(Point p) {   // -2 fuera, -1 adentro, 0..7 agarre
+    var r = Pantalla; float t = 11 * k;
+    for (int i = 0; i < 8; i++) if (Math.Abs(p.X - (r.X + r.Width * (G[i, 0] + 1) / 2)) < t && Math.Abs(p.Y - (r.Y + r.Height * (G[i, 1] + 1) / 2)) < t) return i;
+    return r.Contains(p) ? -1 : -2;
+  }
+  protected override void OnMouseDown(MouseEventArgs e) {
+    base.OnMouseDown(e); Focus();
+    if (Imagen == null) { if (Pedir != null) Pedir(); return; }
+    agarre = Sobre(e.Location); desde = e.Location; antes = c;
+  }
+  protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); agarre = -2; }
+  protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); if (Imagen != null) { float n = c.Width * (e.Delta > 0 ? .92f : 1 / .92f); Fijar(c.X + (c.Width - n) / 2, c.Y + (c.Width - n) / 2, n); } }
+  protected override void OnMouseMove(MouseEventArgs e) {
+    base.OnMouseMove(e); if (Imagen == null) return;
+    if (e.Button != MouseButtons.Left || agarre == -2) {
+      int s = Sobre(e.Location); Cursor = s == -2 ? Cursors.Default : s == -1 ? Cursors.SizeAll : G[s, 0] == 0 ? Cursors.SizeNS : G[s, 1] == 0 ? Cursors.SizeWE : G[s, 0] == G[s, 1] ? Cursors.SizeNWSE : Cursors.SizeNESW; return;
+    }
+    Arrastrar(agarre, (e.X - desde.X) / Z, (e.Y - desde.Y) / Z);
+  }
+  public void Arrastrar(int a, float dx, float dy) {
+    if (a == -1) { Fijar(antes.X + dx, antes.Y + dy, antes.Width); return; }
+    int gx = G[a, 0], gy = G[a, 1]; float crece = gx == 0 ? dy * gy : gy == 0 ? dx * gx : Math.Max(dx * gx, dy * gy), l = Math.Max(4, antes.Width + crece);
+    // el lado opuesto queda quieto
+    float x = gx < 0 ? antes.Right - l : gx > 0 ? antes.X : antes.X + (antes.Width - l) / 2, y = gy < 0 ? antes.Bottom - l : gy > 0 ? antes.Y : antes.Y + (antes.Width - l) / 2;
+    Fijar(x, y, l);
+  }
+  public void Empezar() { antes = c; }
+  protected override void OnPaint(PaintEventArgs e) {
+    var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
+    using (var p = new Pen(Color.FromArgb(138, 106, 58), k)) {
+      if (Imagen == null) {
+        p.DashStyle = DashStyle.Dash; p.Width = 2 * k; g.DrawRectangle(p, 12 * k, 12 * k, Width - 24 * k, Height - 24 * k);
+        using (var f = new Font("Tahoma", 17 * k, GraphicsUnit.Pixel)) TextRenderer.DrawText(g, L.T("Arrastra aquí la foto del material\no haz clic para elegirla", "Drop the material photo here\nor click to choose it"), f, ClientRectangle, Color.FromArgb(255, 233, 168), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        return;
+      }
+      g.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
+    }
+    var o = O; float z = Z; var r = Pantalla;
+    g.InterpolationMode = z > 2 ? InterpolationMode.NearestNeighbor : InterpolationMode.HighQualityBilinear; g.PixelOffsetMode = PixelOffsetMode.Half;
+    g.DrawImage(Imagen, o.X, o.Y, Imagen.Width * z, Imagen.Height * z);
+    using (var reg = new Region(ClientRectangle)) { reg.Exclude(r); using (var b = new SolidBrush(Color.FromArgb(165, 8, 6, 4))) g.FillRegion(b, reg); }
+    using (var n = new Pen(Color.Black, 4 * k)) g.DrawRectangle(n, r.X, r.Y, r.Width, r.Height);
+    using (var q = new Pen(Color.FromArgb(255, 214, 130), 2 * k)) g.DrawRectangle(q, r.X, r.Y, r.Width, r.Height);
+    float t = 5 * k; using (var b = new SolidBrush(Color.FromArgb(255, 233, 168))) using (var n = new Pen(Color.Black, k))
+      for (int i = 0; i < 8; i++) { float x = r.X + r.Width * (G[i, 0] + 1) / 2 - t, y = r.Y + r.Height * (G[i, 1] + 1) / 2 - t; g.FillRectangle(b, x, y, 2 * t, 2 * t); g.DrawRectangle(n, x, y, 2 * t, 2 * t); }
+  }
+}
+
+// ---------- Cambio la foto: ¿es un material nuevo?
+class EsNuevo : Ventana {
+  readonly TextBox nombre; public string Nombre { get { return nombre.Text.Trim() == "" ? L.T("Materiales", "Materials") : nombre.Text.Trim(); } }
+  public EsNuevo(Datos d, Image foto) : base("DSO Counter", 460, 372) {
+    Texto(L.T("¿Es un material nuevo?", "Is this a new material?"), 18, 14, 424, 28, Claro, 20, ContentAlignment.MiddleCenter);
+    using (var a = AbrirFoto(d, d.Icono)) Marco(a, 72, 56, 92);
+    Marco(foto, 290, 56, 92); Texto(">", 178, 84, 104, 40, Tenue, 32, ContentAlignment.MiddleCenter);
+    Texto(L.T("Anterior: ", "Previous: ") + d.Material, 20, 160, 204, 18, Claro, 13, ContentAlignment.MiddleCenter);
+    Texto(d.Rondas.Count + " " + d.Vueltas.ToLower() + ", " + (d.Total + d.Pendiente) + L.T(" conseguidos", " obtained"), 20, 180, 204, 18, Tenue, 13, ContentAlignment.MiddleCenter);
+    Texto(L.T("Foto nueva", "New photo"), 238, 160, 204, 18, Claro, 13, ContentAlignment.MiddleCenter);
+    Texto(L.T("Nombre del material nuevo:", "New material name:"), 20, 212, 200, 24, ForeColor, 13, ContentAlignment.MiddleLeft);
+    nombre = new TextBox { MaxLength = 28, BorderStyle = BorderStyle.FixedSingle, BackColor = Color.FromArgb(14, 12, 9), ForeColor = Claro, Bounds = new Rectangle(S(222), S(212), S(218), S(24)) }; Controls.Add(nombre);
+    Texto(L.T("Si es nuevo, el panel parte de cero y el anterior queda en el registro con su foto y sus vueltas.", "If it's new, the panel starts from zero and the previous one is kept in the log with its photo and runs."), 20, 246, 422, 36, Tenue);
+    AcceptButton = Boton(L.T("Sí, es nuevo", "Yes, it's new"), 20, 288, 204, 38, () => DialogResult = DialogResult.Yes, true);
+    Boton(L.T("No, solo cambio la foto", "No, just the photo"), 236, 288, 204, 38, () => DialogResult = DialogResult.No);
+    Texto(L.T("Cierra esta ventana para cancelar.", "Close this window to cancel."), 20, 338, 420, 18, Tenue, 13, ContentAlignment.MiddleCenter);
+  }
+}
+
+// ---------- Registro de materiales anteriores
+class Registro : Ventana {
+  public Anterior Elegido;
+  public Registro(Datos d) : base(L.T("Materiales anteriores", "Previous materials"), 540, d.Anteriores.Count == 0 ? 90 : Math.Min(5, d.Anteriores.Count) * 78 + 20) {
+    if (d.Anteriores.Count == 0) { Texto(L.T("Aún no hay materiales anteriores. Cuando cambies de material, el que tenías quedará aquí.", "No previous materials yet. When you change materials, the one you had will be kept here."), 20, 24, 500, 40, Tenue); return; }
+    AutoScroll = true; int y = 14;
+    foreach (var x in d.Anteriores) {
+      var a = x;
+      using (var f = AbrirFoto(d, a.Foto)) Marco(f, 16, y, 56);
+      Texto(a.Nombre + (string.IsNullOrEmpty(a.Titulo) ? "" : "  ·  " + a.Titulo), 92, y + 4, 310, 18, Claro);
+      Texto(a.Total + L.T(" en ", " in ") + a.Rondas.Count + " " + d.Vueltas.ToLower() + (a.Rondas.Count > 0 ? "  (" + (a.Total / (double)a.Rondas.Count).ToString("0.##") + L.T(" por vuelta)", " per run)") : ""), 92, y + 24, 310, 18, ForeColor);
+      Texto(a.Desde == a.Hasta ? a.Hasta : a.Desde + L.T(" al ", " to ") + a.Hasta, 92, y + 43, 310, 18, Tenue);
+      Boton(L.T("Retomar", "Resume"), 412, y + 14, 100, 32, () => { Elegido = a; DialogResult = DialogResult.OK; }); y += 78;
+    }
   }
 }
 
@@ -557,6 +769,7 @@ class App : ApplicationContext {
   ContextMenuStrip Menu_() {
     var m = new ContextMenuStrip();
     m.Items.Add(L.T("Ajustes", "Settings"), null, (o, e) => Abrir(false));
+    m.Items.Add(L.T("Cambiar material", "Change material"), null, (o, e) => { if (aj == null) Abrir(false); CambiarFoto(aj); });
     m.Items.Add(L.T("Mover panel", "Move panel"), null, (o, e) => Mover());
     m.Items.Add(L.T("Partir de cero", "Start over"), null, (o, e) => ConfirmarCero());
     m.Items.Add(new ToolStripSeparator());
@@ -618,6 +831,27 @@ class App : ApplicationContext {
   public void ConfirmarCero() {
     if (MessageBox.Show(L.T("¿Borrar las vueltas de esta sesión? El resumen queda en historial.txt.", "Clear this session's runs? A summary is kept in historial.txt."), "DSO Counter", MessageBoxButtons.YesNo) == DialogResult.Yes) { D.Reiniciar(); Refrescar(); }
   }
+  // foto nueva: recortar, y si ya habia un material, preguntar si es otro
+  public void CambiarFoto(IWin32Window dueno) {
+    Bitmap foto;
+    using (var r = new Recortar(D, pintor)) { if (r.ShowDialog(dueno) != DialogResult.OK) return; foto = r.Resultado; }
+    using (foto) {
+      string nombre = null;
+      if (D.HayProgreso || D.Icono != "") using (var p = new EsNuevo(D, foto)) {
+        var q = p.ShowDialog(dueno);
+        if (q == DialogResult.Cancel) return;
+        if (q == DialogResult.Yes) nombre = p.Nombre;
+      }
+      string n = "icono-" + DateTime.Now.ToString("yyyyMMddHHmmss") + ".png";
+      try { foto.Save(D.Ruta(n), ImageFormat.Png); }
+      catch (Exception e) { MessageBox.Show(L.T("No pude guardar la foto: ", "Could not save the photo: ") + e.Message, "DSO Counter"); return; }
+      if (nombre != null) D.MaterialNuevo(nombre, n); else D.Icono = n;
+    }
+    Refrescar(); if (aj != null) aj.Recargar();
+  }
+  public void VerRegistro(IWin32Window dueno) {
+    using (var r = new Registro(D)) if (r.ShowDialog(dueno) == DialogResult.OK) { D.Retomar(r.Elegido); Refrescar(); if (aj != null) aj.Recargar(); }
+  }
   void Salir() { reloj.Stop(); bandeja.Visible = false; D.Guardar(); ExitThread(); }
   void Refrescar() { D.Guardar(); Panel.Pintar(); if (aj != null) aj.PintarVista(); }
 
@@ -670,7 +904,7 @@ class App : ApplicationContext {
     if (!sumar) { mantener.Reset(); Material(); }
     else if (mantener.ElapsedMilliseconds >= MANTENER_MS) { mantener.Reset(); Vuelta(); }
   }
-  void Material() { D.Pendiente++; Panel.Animar(false); Refrescar(); }
+  void Material() { D.Sumar(); Panel.Animar(false); Refrescar(); }
   void Vuelta() { D.Terminar(); Panel.Animar(true); Refrescar(); }
 }
 

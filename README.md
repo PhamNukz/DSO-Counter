@@ -18,6 +18,8 @@ Panel para contar vueltas y materiales en Drakensang Online, pensado para quiene
 | Contar la vuelta | Mantener el delantero | Mantener F8 |
 | Deshacer | Lateral trasero | F7 |
 
+En **Subir foto** eliges la imagen del material y la recortas con vista previa. Si cambias de material, el anterior queda en un registro con sus vueltas.
+
 Todo se cambia en los ajustes: icono **+1** junto al reloj, o Ctrl+Shift+E dentro del juego. Ahí también está el enlace para OBS.
 
 **Windows dice que protegió tu PC:** el programa no tiene firma digital. Puedes revisar el código aquí mismo. Para abrirlo: *Más información → Ejecutar de todas formas*.
@@ -39,6 +41,8 @@ A panel to count runs and materials in Drakensang Online, made for farmers and s
 | Add a material | Forward side button | F8 |
 | Count the run | Hold the forward button | Hold F8 |
 | Undo | Back side button | F7 |
+
+**Upload photo** lets you pick the material image and crop it with a preview. When you change materials, the previous one is kept in a log with its runs.
 
 Everything can be changed in settings: **+1** icon by the clock, or Ctrl+Shift+E in game. The OBS link is there too.
 

@@ -12,7 +12,11 @@
   .t{font-size:12px;line-height:15px;white-space:nowrap}
   .n{font-size:32px;line-height:38px;display:flex;justify-content:center;align-items:center;gap:6px}
   #m{font-size:38px;color:#ffe9a8}
-  #icono{height:36px;width:36px;object-fit:contain;display:none}
+  /* con foto: foto, material, vueltas y racha. Sin foto: material al centro */
+  #foto{position:absolute;left:18px;top:31px;width:57px;height:57px;box-sizing:border-box;border:1.6px solid #b08650;outline:1px solid #120a05;
+        background:#14110c;object-fit:contain;display:none}
+  #dv{left:16px}#dm{left:156px;width:160px}#ds{left:316px}
+  .f #foto{display:block}.f #dm{left:82px;width:136px}.f #dv{left:227px;width:110px}.f #ds{left:341px;width:110px}
   #mas{font-size:20px;color:#7be07b}
   .rojo{color:#ff7a62}
   .r{position:absolute;top:92.5px;width:39px;height:39px;background-size:100% 100%;font-size:20px;font-weight:bold;line-height:38px;text-align:center}
@@ -24,9 +28,10 @@
 <body>
 <div id="p">
   <div id="titulo"></div>
-  <div class="d" style="left:16px"><div class="t" id="tv"></div><div class="n" id="v"></div></div>
-  <div class="d" style="left:156px;width:160px"><div class="t" id="tm"></div><div class="n"><img id="icono" alt=""><span id="m"></span><span id="mas"></span></div></div>
-  <div class="d" style="left:316px"><div class="t" id="ts"></div><div class="n" id="s"></div></div>
+  <img id="foto" alt="">
+  <div class="d" id="dv"><div class="t" id="tv"></div><div class="n" id="v"></div></div>
+  <div class="d" id="dm"><div class="t" id="tm"></div><div class="n"><span id="m"></span><span id="mas"></span></div></div>
+  <div class="d" id="ds"><div class="t" id="ts"></div><div class="n" id="s"></div></div>
   <div id="fila"></div>
 </div>
 <script>
@@ -38,8 +43,8 @@ function pintar(){
   if (clave === antes) return;
   antes = clave;
   $("titulo").textContent = d.titulo; $("tv").textContent = d.vueltas; $("tm").textContent = d.material; $("ts").textContent = d.racha;
-  $("icono").style.display = d.icono ? "block" : "none";
-  if (d.icono && $("icono").getAttribute("src") !== d.icono) $("icono").src = d.icono;
+  $("p").className = d.icono ? "f" : "";
+  if (d.icono && $("foto").getAttribute("src") !== d.icono) $("foto").src = d.icono;
   const ult = d.rondas.slice(-10);
   $("fila").replaceChildren(...ult.map((n, i) => {
     const c = document.createElement("div");
