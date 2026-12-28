@@ -23,8 +23,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("DSO Counter")]
 [assembly: AssemblyProduct("DSO Counter")]
 [assembly: AssemblyDescription("Run and material counter for Drakensang Online")]
-[assembly: AssemblyVersion("1.3.0.0")]
-[assembly: AssemblyFileVersion("1.3.1.0")]
+[assembly: AssemblyVersion(Edicion.Numero)]
+[assembly: AssemblyFileVersion(Edicion.Numero)]
 
 // Idioma: cada texto va en el codigo como L.T("español", "inglés")
 static class L {
@@ -93,6 +93,8 @@ class Anterior {
   public string Desde { get; set; } public string Hasta { get; set; } public List<int> Rondas { get; set; } public List<int> Tiempos { get; set; } public int Meta { get; set; } public int Pendiente { get; set; }
   public int Total { get { return Rondas.Sum() + Pendiente; } }
 }
+
+static class Edicion { public const string Numero = "1.3.2.0"; }   // unico lugar donde se cambia la version
 
 // ---------- Datos: vueltas, textos, controles. Se guardan en contador.json
 class Datos {
@@ -1174,7 +1176,9 @@ class App : ApplicationContext {
     D.TBono = 0; Av.Alternar(DateTime.Now); TicAvisos(); espera(300); Avisos.Sonar();
     Abrir(false); for (int i = 0; i < 5; i++) { aj.Ver(i); espera(300); using (var b = new Bitmap(aj.Width, aj.Height)) { aj.DrawToBitmap(b, new Rectangle(Point.Empty, b.Size)); b.Save(Path.Combine(carpeta, "ajustes" + i + ".png")); } }
     aj.Close(); D.Deshacer(); Refrescar(); espera(200); D.Reiniciar(); Refrescar();
-    if (!new Actualizador().Buscar()) { }
+    // recien compilada no puede creer que hay algo mas nuevo: seria pedir actualizar para siempre
+    if (Actualizador.Actual.ToString() != Edicion.Numero || FileVersionInfo.GetVersionInfo(Assembly.GetExecutingAssembly().Location).FileVersion != Edicion.Numero) throw new Exception("Las versiones no coinciden: " + Actualizador.Actual);
+    var act = new Actualizador(); if (act.Buscar()) throw new Exception("Se cree atrasada: " + Actualizador.Actual + " y hay " + act.Texto);
     reloj.Stop(); bandeja.Visible = false; Panel.Close();
   }
   void Vuelta() {

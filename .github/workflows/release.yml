@@ -50,6 +50,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          v=$(sed -n 's/.*AssemblyFileVersion("\([0-9]*\.[0-9]*\.[0-9]*\)\.0").*/\1/p' DSOCounter.cs)
+          v=$(sed -n 's/.*Numero = "\([0-9]*\.[0-9]*\.[0-9]*\)\.0".*/\1/p' DSOCounter.cs)
           test -n "$v"
           gh release create "v$v" DSOCounter.exe --target "$GITHUB_SHA" --title "DSO Counter $v" --notes-file CHANGES.md
