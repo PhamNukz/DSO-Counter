@@ -1,25 +1,55 @@
-# En GitHub: Actions > Release > Run workflow. Compila la versión que indica el código y la publica.
-# La app avisa sola a quienes ya la tienen.
+# Cada cambio se compila y se prueba en Windows. Para publicar: Actions > Release > Run workflow.
+# Publica la versión que indica el código, solo si la prueba en Windows pasó. La app avisa sola a quienes ya la tienen.
 name: Release
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
 permissions:
-  contents: write
+  contents: read
 jobs:
-  release:
+  compilar:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Leer la versión
-        run: |
-          v=$(sed -n 's/.*AssemblyFileVersion("\([0-9]*\.[0-9]*\.[0-9]*\)\.0").*/\1/p' DSOCounter.cs)
-          test -n "$v"
-          echo "TAG=v$v" >> "$GITHUB_ENV"
-      - name: Compilar
-        run: |
+      - run: |
           sudo apt-get update
           sudo apt-get install -y mono-mcs libmono-system-windows-forms4.0-cil libmono-system-web-extensions4.0-cil
           ./build.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: exe, path: DSOCounter.exe }
+  probar:
+    needs: compilar
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: exe }
+      - name: Abrir y usar el programa
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory prueba | Out-Null
+          $p = Start-Process .\DSOCounter.exe -ArgumentList '--probar', "$pwd\prueba" -PassThru
+          if (-not $p.WaitForExit(90000)) { $p.Kill(); throw 'No terminó' }
+          $r = Get-Content prueba\resultado.txt -Raw; Write-Host $r
+          if ($r -ne 'OK') { exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: prueba, path: prueba }
+  publicar:
+    if: github.event_name == 'workflow_dispatch'
+    needs: probar
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: exe }
       - name: Publicar
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$TAG" DSOCounter.exe --target "$GITHUB_SHA" --title "DSO Counter ${TAG#v}" --notes-file CHANGES.md
+        run: |
+          v=$(sed -n 's/.*AssemblyFileVersion("\([0-9]*\.[0-9]*\.[0-9]*\)\.0").*/\1/p' DSOCounter.cs)
+          test -n "$v"
+          gh release create "v$v" DSOCounter.exe --target "$GITHUB_SHA" --title "DSO Counter $v" --notes-file CHANGES.md

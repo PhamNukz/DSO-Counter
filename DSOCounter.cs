@@ -24,7 +24,7 @@ using System.Windows.Forms;
 [assembly: AssemblyProduct("DSO Counter")]
 [assembly: AssemblyDescription("Run and material counter for Drakensang Online")]
 [assembly: AssemblyVersion("1.3.0.0")]
-[assembly: AssemblyFileVersion("1.3.0.0")]
+[assembly: AssemblyFileVersion("1.3.1.0")]
 
 // Idioma: cada texto va en el codigo como L.T("español", "inglés")
 static class L {
@@ -985,7 +985,7 @@ class App : ApplicationContext {
   static readonly Regex JUEGO = new Regex("^(dro_client|thinclient|drakensang)", RegexOptions.IgnoreCase);
   static readonly Regex OTROS = new Regex("^(chrome|msedge|firefox|zen|opera|opera_gx|brave|vivaldi|explorer|obs64|obs32|discord|claude|notepad|code|powershell|steam|steamwebhelper)$", RegexOptions.IgnoreCase);
 
-  public Avisos Av; readonly Stopwatch cron = new Stopwatch(); readonly Queue<string> cola = new Queue<string>(); int colaHasta;   // cron: solo corre con el juego al frente
+  public Avisos Av; readonly Stopwatch cron = new Stopwatch(); readonly List<string> cola = new List<string>(); int colaHasta;   // cron: solo corre con el juego al frente
   public App(Datos d, EventWaitHandle s) {
     D = d; senal = s; pintor = new Pintor(d); Panel = new Panel_(d, pintor); Av = new Avisos(d); MainForm = null;
     PrepararOBS(); D.Guardar();
@@ -1088,11 +1088,11 @@ class App : ApplicationContext {
   public void AlternarBono() { Av.Alternar(DateTime.Now); Sellar(); D.Guardar(); Panel.Cuenta = Av.Cuenta(DateTime.Now); Panel.Avisar(D.BonoNombre + (Av.Corriendo ? L.T(": en marcha", ": running") : L.T(": detenido", ": stopped"))); if (aj != null) { aj.PintarBono(); aj.PintarVista(); } }
   void TicAvisos() {   // unas 4 veces por segundo
     var ahora = DateTime.Now;
-    foreach (var t in Av.Revisar(ahora)) cola.Enqueue(t);
+    foreach (var t in Av.Revisar(ahora)) cola.Add(t);
     string c = Av.Cuenta(ahora);
     if (c != Panel.Cuenta) { if (c == null) { Sellar(); D.Guardar(); } Panel.Cuenta = c; Panel.Pintar(); if (aj != null) { aj.PintarBono(); aj.PintarVista(); } }
     if (cola.Count > 0 && Environment.TickCount - colaHasta > 0) {
-      string t = cola.Dequeue(); colaHasta = Environment.TickCount + 6500; if (D.Sonido) Avisos.Sonar();
+      string t = cola[0]; cola.RemoveAt(0); colaHasta = Environment.TickCount + 6500; if (D.Sonido) Avisos.Sonar();
       if (enJuego) Panel.Avisar(t, 6000); else { avisoVersion = false; bandeja.ShowBalloonTip(6000, "DSO Counter", t, ToolTipIcon.None); }
     }
   }
@@ -1163,7 +1163,19 @@ class App : ApplicationContext {
   }
   void Material() {
     D.Sumar(); Panel.Animar(false); Refrescar();
-    if (D.Meta > 0 && D.Total + D.Pendiente == D.Meta) cola.Enqueue(D.Material + L.T(": ¡meta lista!", ": goal reached!"));
+    if (D.Meta > 0 && D.Total + D.Pendiente == D.Meta) cola.Add(D.Material + L.T(": ¡meta lista!", ": goal reached!"));
+  }
+  public void Ensayo(string carpeta) {   // una vuelta completa, el resumen, los avisos y cada pestana de ajustes
+    Action<int> espera = ms => { int t = Environment.TickCount; while (Environment.TickCount - t < ms) { Application.DoEvents(); Thread.Sleep(10); } };
+    espera(500); reloj.Stop(); enJuego = true; Panel.Show(); TicTiempo(); Panel.Pintar();   // sin el reloj, que escondería el panel fuera del juego
+    for (int i = 0; i < 5; i++) Material();
+    Vuelta(); for (int i = 0; i < 80; i++) { espera(15); Panel.Tic(); TicTiempo(); }
+    using (var b = new Bitmap(Screen.PrimaryScreen.Bounds.Width, Screen.PrimaryScreen.Bounds.Height)) { using (var g = Graphics.FromImage(b)) g.CopyFromScreen(0, 0, 0, 0, b.Size); b.Save(Path.Combine(carpeta, "captura.png")); }
+    D.TBono = 0; Av.Alternar(DateTime.Now); TicAvisos(); espera(300); Avisos.Sonar();
+    Abrir(false); for (int i = 0; i < 5; i++) { aj.Ver(i); espera(300); using (var b = new Bitmap(aj.Width, aj.Height)) { aj.DrawToBitmap(b, new Rectangle(Point.Empty, b.Size)); b.Save(Path.Combine(carpeta, "ajustes" + i + ".png")); } }
+    aj.Close(); D.Deshacer(); Refrescar(); espera(200); D.Reiniciar(); Refrescar();
+    if (!new Actualizador().Buscar()) { }
+    reloj.Stop(); bandeja.Visible = false; Panel.Close();
   }
   void Vuelta() {
     D.Terminar((int)Math.Max(0, cron.Elapsed.TotalSeconds - espera)); Desde0(D.Espera); Panel.Animar(true);
@@ -1186,11 +1198,25 @@ static class Programa {
     return mia;
   }
   static bool AnteriorAbierta() { try { using (Mutex.OpenExisting("ContadorDeFarmeo")) return true; } catch { return false; } }
+  // Prueba de arranque que corre en Windows antes de publicar: abre todo de verdad y deja lo que paso en un archivo
+  static int Probar(string carpeta) {
+    try {
+      Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
+      Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+      using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("icono.ico")) App.Icono = new Icon(s);
+      using (var senal = new EventWaitHandle(false, EventResetMode.AutoReset)) {
+        var d = new Datos(carpeta); d.PonerIdioma("es"); d.Bienvenida = true; d.Meta = 5;
+        new App(d, senal).Ensayo(carpeta);
+      }
+      File.WriteAllText(Path.Combine(carpeta, "resultado.txt"), "OK"); return 0;
+    } catch (Exception e) { File.WriteAllText(Path.Combine(carpeta, "resultado.txt"), e.ToString()); return 1; }
+  }
   [STAThread]
   static void Main(string[] args) {
 #if PRUEBA
     Prueba.Correr(args[0]);
 #else
+    if (args.Length == 2 && args[0] == "--probar") { Environment.ExitCode = Probar(args[1]); return; }
     bool nuevo;
     using (var senal = new EventWaitHandle(false, EventResetMode.AutoReset, "DSOCounterAjustes"))
     using (var m = new Mutex(true, "DSOCounter", out nuevo)) {
