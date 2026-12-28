@@ -94,7 +94,7 @@ class Anterior {
   public int Total { get { return Rondas.Sum() + Pendiente; } }
 }
 
-static class Edicion { public const string Numero = "1.3.2.0"; }   // unico lugar donde se cambia la version
+static class Edicion { public const string Numero = "1.3.3.0"; }   // unico lugar donde se cambia la version
 
 // ---------- Datos: vueltas, textos, controles. Se guardan en contador.json
 class Datos {
@@ -636,7 +636,7 @@ class Ajustes : Form {
   void Controles(bool primera) {
     if (primera) Titulo_(L.T("Controles", "Controls"));
     Fila2(Boton(L.T("Mi mouse tiene botones laterales", "My mouse has side buttons"), () => Preset(6, 5, 0)), Boton(L.T("Solo teclado (F8 y F7)", "Keyboard only (F8 and F7)"), () => Preset(119, 118, 0)));
-    string[] ac = { L.T("Sumar un material", "Add a material"), L.T("Deshacer", "Undo"), L.T("Terminar la vuelta", "Finish the run"), L.T("Iniciar o parar el bono", "Start or stop the buff") };
+    string[] ac = { L.T("Sumar un material", "Add a material"), L.T("Deshacer / tiempo a 0", "Undo / reset time"), L.T("Terminar la vuelta", "Finish the run"), L.T("Iniciar o parar el bono", "Start or stop the buff") };
     for (int i = 0; i < (primera ? 3 : 4); i++) { int n = i; bTecla[i] = Boton("", () => Capturar(n)); Fila(ac[i], bTecla[i]); }
     nota = Parrafo("", 3); PintarTeclas();
   }
@@ -659,6 +659,7 @@ class Ajustes : Form {
     Marca(L.T("Mostrar el tiempo en el panel", "Show the time on the panel"), d.VerTiempo, v => { d.VerTiempo = v; Cambio(); });
     Numero(L.T("Espera antes de contar", "Wait before counting"), d.Espera, 0, 3, n => d.Espera = n);
     Parrafo(L.T("Segundos desde que terminas una vuelta hasta que empieza a correr la siguiente, por el cambio de mapa.", "Seconds from finishing a run until the next one starts counting, to allow for the map change."));
+    Fila("", Boton(L.T("Volver el tiempo a 0", "Reset the time to 0"), app.TiempoCero));
     Titulo_(L.T("Resumen al terminar la vuelta", "Summary when a run ends"));
     Marca(L.T("Desplegar el resumen", "Show the summary"), d.VerResumen, v => { d.VerResumen = v; Cambio(); });
     Hacia(L.T("En el juego se abre", "In game it opens"), d.HaciaArriba, v => d.HaciaArriba = v);
@@ -737,7 +738,7 @@ class Ajustes : Form {
     if (bTecla[3] != null) bTecla[3].Text = d.TBono == 0 ? L.T("Sin tecla", "No key") : Datos.Nombre(d.TBono);
     bool chat = t.Any(Datos.SeEscribe) || Datos.SeEscribe(d.TBono);
     nota.Text = chat ? L.T("Ojo: esa tecla también contará cuando escribas en el chat del juego. Una como F8 es más segura.", "Careful: that key will also count when you type in the game chat. One like F8 is safer.")
-      : L.T("Haz clic en un control y aprieta la tecla o botón que quieras. En \"Terminar la vuelta\", Esc vuelve a mantener la de sumar.", "Click a control and press the key or button you want. In \"Finish the run\", Esc goes back to holding the add key.");
+      : L.T("Haz clic en un control y aprieta la tecla o botón que quieras. En \"Terminar la vuelta\", Esc vuelve a mantener la de sumar. Mantener la de deshacer deja el tiempo en 0.", "Click a control and press the key or button you want. In \"Finish the run\", Esc goes back to holding the add key. Holding the undo key resets the time to 0.");
     nota.ForeColor = chat ? Color.FromArgb(255, 150, 110) : Color.FromArgb(180, 158, 112);
   }
   void Capturar(int n) { PintarTeclas(); capturando = n; soltar = true; ActiveControl = null; bTecla[n].Text = L.T("Aprieta una tecla o botón...", "Press a key or button..."); }
@@ -983,7 +984,7 @@ class App : ApplicationContext {
   readonly EventWaitHandle senal; Ajustes aj; int tics;
   public Actualizador Act; ToolStripItem mAct; bool avisar, avisoVersion, buscando; readonly Stopwatch desde = Stopwatch.StartNew();
   IntPtr vista = (IntPtr)(-1), juego = IntPtr.Zero; bool enJuego; readonly Dictionary<string, bool> antes = new Dictionary<string, bool>();
-  readonly Stopwatch mantener = new Stopwatch(); const int MANTENER_MS = 500;
+  readonly Stopwatch mantener = new Stopwatch(), mantenerD = new Stopwatch(); const int MANTENER_MS = 500;
   static readonly Regex JUEGO = new Regex("^(dro_client|thinclient|drakensang)", RegexOptions.IgnoreCase);
   static readonly Regex OTROS = new Regex("^(chrome|msedge|firefox|zen|opera|opera_gx|brave|vivaldi|explorer|obs64|obs32|discord|claude|notepad|code|powershell|steam|steamwebhelper)$", RegexOptions.IgnoreCase);
 
@@ -1146,7 +1147,7 @@ class App : ApplicationContext {
       bandeja.ShowBalloonTip(8000, L.T("Hay una versión nueva", "New version available"), L.T("Haz clic aquí para actualizar a la ", "Click here to update to ") + Act.Texto + ".", ToolTipIcon.None);
     }
     if (enJuego && tics % 4 == 0) Win.CopiarCursor(Panel.Cuerpo);
-    if (aj != null && aj.Capturando) { aj.TicCaptura(); mantener.Reset(); return; }
+    if (aj != null && aj.Capturando) { aj.TicCaptura(); mantener.Reset(); mantenerD.Reset(); return; }
     bool combo = Win.Abajo(0x11) && Win.Abajo(0x10);   // Ctrl + Shift
     Teclas(Win.Abajo(D.TSumar), Win.Abajo(D.TDeshacer), Win.Abajo(D.TVuelta), enJuego && !combo);
     if (Recien("b", Win.Abajo(D.TBono)) && enJuego && !combo) AlternarBono();
@@ -1155,14 +1156,19 @@ class App : ApplicationContext {
   // Toque corto = material; mantenida = vuelta (o la vuelta con su propia tecla)
   public void Teclas(bool sumar, bool deshacer, bool vuelta, bool activo) {
     bool propia = D.TVuelta != 0, rs = Recien("s", sumar), rd = Recien("d", deshacer), rv = Recien("v", propia && vuelta);
-    if (!activo) { mantener.Reset(); return; }
+    if (!activo) { mantener.Reset(); mantenerD.Reset(); return; }
     if (rv) Vuelta();
-    if (rd) { D.Deshacer(); D.ResumenOBS = null; Panel.Recoger(); Panel.Avisar(L.T("Deshecho", "Undone")); Refrescar(); }
+    if (rd) mantenerD.Restart();   // tocarla deshace; mantenerla vuelve el tiempo a 0
+    if (mantenerD.IsRunning) {
+      if (!deshacer) { mantenerD.Reset(); D.Deshacer(); D.ResumenOBS = null; Panel.Recoger(); Panel.Avisar(L.T("Deshecho", "Undone")); Refrescar(); }
+      else if (mantenerD.ElapsedMilliseconds >= MANTENER_MS) { mantenerD.Reset(); TiempoCero(); }
+    }
     if (rs) { if (propia) Material(); else mantener.Restart(); }
     if (!mantener.IsRunning) return;
     if (!sumar) { mantener.Reset(); Material(); }
     else if (mantener.ElapsedMilliseconds >= MANTENER_MS) { mantener.Reset(); Vuelta(); }
   }
+  public void TiempoCero() { D.Recuperado = 0; Desde0(0); Panel.Avisar(L.T("Tiempo en 0", "Timer reset")); Refrescar(); TicTiempo(); }
   void Material() {
     D.Sumar(); Panel.Animar(false); Refrescar();
     if (D.Meta > 0 && D.Total + D.Pendiente == D.Meta) cola.Add(D.Material + L.T(": ¡meta lista!", ": goal reached!"));
@@ -1175,7 +1181,7 @@ class App : ApplicationContext {
     using (var b = new Bitmap(Screen.PrimaryScreen.Bounds.Width, Screen.PrimaryScreen.Bounds.Height)) { using (var g = Graphics.FromImage(b)) g.CopyFromScreen(0, 0, 0, 0, b.Size); b.Save(Path.Combine(carpeta, "captura.png")); }
     D.TBono = 0; Av.Alternar(DateTime.Now); TicAvisos(); espera(300); Avisos.Sonar();
     Abrir(false); for (int i = 0; i < 5; i++) { aj.Ver(i); espera(300); using (var b = new Bitmap(aj.Width, aj.Height)) { aj.DrawToBitmap(b, new Rectangle(Point.Empty, b.Size)); b.Save(Path.Combine(carpeta, "ajustes" + i + ".png")); } }
-    aj.Close(); D.Deshacer(); Refrescar(); espera(200); D.Reiniciar(); Refrescar();
+    aj.Close(); D.Deshacer(); Refrescar(); espera(200); TiempoCero(); if (Segundos > 1) throw new Exception("El tiempo no volvió a 0"); D.Reiniciar(); Refrescar();
     // recien compilada no puede creer que hay algo mas nuevo: seria pedir actualizar para siempre
     if (Actualizador.Actual.ToString() != Edicion.Numero || FileVersionInfo.GetVersionInfo(Assembly.GetExecutingAssembly().Location).FileVersion != Edicion.Numero) throw new Exception("Las versiones no coinciden: " + Actualizador.Actual);
     var act = new Actualizador(); if (act.Buscar()) throw new Exception("Se cree atrasada: " + Actualizador.Actual + " y hay " + act.Texto);
