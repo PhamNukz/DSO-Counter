@@ -5,6 +5,19 @@
 <title>DSO Rondas</title>
 <style>
   html,body{margin:0;background:transparent;overflow:hidden}
+  /* con alto 209 hay lugar para el resumen, arriba o abajo del panel; con 143 no se muestra */
+  #todo{position:relative;width:472px;height:143px}.g#todo{height:209px}.g.sube #p{top:66px}
+  #tapa{display:none;position:absolute;left:0;width:472px;height:81px;top:128px;overflow:hidden}.g #tapa{display:block}.g.sube #tapa{top:0}
+  #cajon{position:absolute;left:16px;top:-79px;width:440px;height:78px;background:url(cajon.png) 0 0/100% 100%;transition:transform .38s cubic-bezier(.5,0,.8,.4);font-family:Tahoma,Verdana,sans-serif;color:#e5c88a;text-shadow:0 0 3px #000,0 0 3px #000}
+  .sube #cajon{top:80px}.ve #cajon{transform:translateY(79px);transition:transform .46s cubic-bezier(.2,.8,.3,1)}.sube.ve #cajon{transform:translateY(-76px)}
+  .c{position:absolute;top:24px;width:108px;text-align:center;white-space:nowrap;opacity:0}.sube .c{top:8px}
+  .c+.c{border-left:1px solid rgba(201,164,108,.28)}.ve .c{animation:sale .34s ease-out both}
+  @keyframes sale{from{opacity:0;transform:translateY(9px)}to{opacity:1}}
+  .c b{display:block;font-weight:normal;font-size:11.5px;line-height:13px}.c i{display:block;font-style:normal;font-size:24px;line-height:25px;color:#ffe9a8}.c u{display:block;text-decoration:none;font-size:9.5px;line-height:11px;color:#bca880}
+  .bien i,.bien u{color:#7be07b}.mal i,.mal u{color:#ff7a62}
+  .chapa{position:absolute;top:5px;width:82px;height:21px;box-sizing:border-box;border:1.6px solid #b08650;border-radius:4px;outline:1px solid #120a05;background:linear-gradient(#262019,#0e0c0a);font-size:13px;line-height:17px;text-align:center;display:none;color:#ffe9a8}
+  .chapa svg{width:12px;height:12px;vertical-align:-1.5px;margin-right:5px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round}
+  #crono{left:366px}#bono{left:24px;color:#96dcff}.quieto{color:#968666!important}
   #p{position:relative;width:472px;height:143px;background:url(panel.png) 0 0/100% 100%;font-family:Tahoma,Verdana,sans-serif;color:#e5c88a;
      text-shadow:0 0 3px #000,0 0 3px #000}
   #titulo{position:absolute;left:130px;width:212px;top:7px;text-align:center;font-size:14px;line-height:18px;white-space:nowrap;overflow:hidden}
@@ -30,7 +43,11 @@
 </style>
 </head>
 <body>
+<div id="todo">
+<div id="tapa"><div id="cajon"></div></div>
 <div id="p">
+  <div class="chapa" id="bono"><svg viewBox="0 0 12 12"><path d="M2 6 6 1.5 10 6M2 10.5 6 6l4 4.5"/></svg><span></span></div>
+  <div class="chapa" id="crono"><svg viewBox="0 0 12 12"><circle cx="6" cy="6" r="5"/><path d="M6 6V3M6 6l2.4 1"/></svg><span></span></div>
   <div id="titulo"></div>
   <img id="foto" alt="">
   <div class="d" id="dv"><div class="t" id="tv"></div><div class="n" id="v"></div><div class="b" id="b1"></div></div>
@@ -39,12 +56,32 @@
   <div id="barra"><i></i></div>
   <div id="fila"></div>
 </div>
+</div>
 <script>
 const $ = id => document.getElementById(id);
-let antes = null, cuantas = null;
+let antes = null, cuantas = null, visto, guarda = null;
+const reloj = s => { s = Math.max(0, Math.floor(s)); const m = Math.floor(s / 60), z = n => String(n).padStart(2, "0"); return m >= 60 ? Math.floor(m / 60) + ":" + z(m % 60) + ":" + z(s % 60) : m + ":" + z(s % 60); };
+function clases(){ const r = window.RONDAS || {}, t = $("todo").classList; t.toggle("g", innerHeight >= 200); t.toggle("sube", r.arriba !== false); }
+function relojes(){   // corren aqui, sin esperar al archivo
+  const r = window.RONDAS || {}, ver = r.tiempo === true, seg = (r.cronoBase || 0) + (r.cronoDesde ? (Date.now() - r.cronoDesde) / 1000 : 0), queda = r.bonoFin ? (r.bonoFin - Date.now()) / 1000 : 0;
+  $("crono").style.display = ver ? "block" : "none"; $("crono").lastChild.textContent = reloj(seg); $("crono").classList.toggle("quieto", !r.cronoDesde || seg < 0);
+  $("bono").style.display = queda > 0 ? "block" : "none"; $("bono").lastChild.textContent = reloj(Math.ceil(queda));
+}
+function resumen(r){
+  const id = r ? r.id : 0, primera = visto === undefined, t = $("todo").classList;
+  if (id === visto) return;
+  visto = id; clearTimeout(guarda); t.remove("ve");
+  if (!r || primera) return;
+  $("cajon").replaceChildren(...r.celdas.map((c, i) => {
+    const e = document.createElement("div"); e.className = "c" + (c[3] === "1" ? " bien" : c[3] === "-1" ? " mal" : ""); e.style.left = 4 + i * 108 + "px"; e.style.animationDelay = .17 + i * .11 + "s";
+    ["b", "i", "u"].forEach((n, j) => { const x = document.createElement(n); x.textContent = c[j]; e.append(x); }); return e;
+  }));
+  void $("cajon").offsetWidth; t.add("ve"); guarda = setTimeout(() => t.remove("ve"), r.seg * 1000 + 460);
+}
 function pintar(){
   const d = Object.assign({rondas: [], pendiente: 0, titulo: "Farmeo", vueltas: "Vueltas", material: "Materiales", racha: "Sin drop", icono: "", meta: 0, bajo: ["", "", ""]}, window.RONDAS);
   const clave = JSON.stringify(d);
+  clases(); resumen(d.resumen); relojes();
   if (clave === antes) return;
   antes = clave;
   $("titulo").textContent = d.titulo; $("tv").textContent = d.vueltas; $("tm").textContent = d.material; $("ts").textContent = d.racha;
@@ -77,7 +114,7 @@ function leer(){
   s.onerror = () => s.remove();
   document.head.append(s);
 }
-pintar(); leer(); setInterval(leer, 1000);
+leer(); setInterval(leer, 500); setInterval(relojes, 200); addEventListener("resize", clases);
 </script>
 </body>
 </html>
