@@ -106,7 +106,7 @@ class Datos {
   public string BonoNombre = L.T("Bono", "Buff"), EventoNombre = ""; public int BonoMin = 30, TBono = 0; public DateTime Evento = DateTime.MinValue;
   public bool Diario, Sonido = true; public string DiarioHora = "";
   // tiempo de la vuelta y resumen que se despliega al terminarla
-  public bool VerTiempo = true, VerResumen = true, HaciaArriba = true; public int Espera = 5, ResumenSeg = 6, Ultimas = 5;
+  public bool VerTiempo = true, VerResumen = true, HaciaArriba = true, ArribaOBS = true; public int Espera = 5, ResumenSeg = 6, Ultimas = 5;
   public double CronoBase; public long CronoDesde, BonoFin; public Dictionary<string, object> ResumenOBS;   // lo que necesita OBS para seguir los relojes por su cuenta
   public int TSumar = 6, TDeshacer = 5, TVuelta = 0;   // TVuelta 0 = mantener la de sumar
   public double Tamano = 1, X = 0.7, Y = 0.8667;
@@ -135,7 +135,7 @@ class Datos {
       BonoNombre = Leer(c, "bonoNombre", L.T("Bono", "Buff")); BonoMin = Math.Max(1, Leer(c, "bonoMin", BonoMin)); TBono = Leer(c, "teclaBono", 0);
       EventoNombre = Leer(c, "eventoNombre", ""); DateTime.TryParseExact(Leer(c, "evento", ""), "yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out Evento);
       Diario = Leer(c, "diario", false); DiarioHora = Leer(c, "diarioHora", ""); Sonido = Leer(c, "sonido", true);
-      VerTiempo = Leer(c, "verTiempo", true); Espera = Math.Max(0, Leer(c, "espera", 5)); VerResumen = Leer(c, "verResumen", true); HaciaArriba = Leer(c, "haciaArriba", true);
+      VerTiempo = Leer(c, "verTiempo", true); Espera = Math.Max(0, Leer(c, "espera", 5)); VerResumen = Leer(c, "verResumen", true); HaciaArriba = Leer(c, "haciaArriba", true); ArribaOBS = Leer(c, "arribaOBS", HaciaArriba);
       ResumenSeg = Math.Max(2, Leer(c, "resumenSeg", 6)); Ultimas = Math.Max(1, Leer(c, "ultimas", 5));
       Tamano = Leer(c, "tamano", Tamano); X = Leer(c, "x", X); Y = Leer(c, "y", Y);
       Atravesar = Leer(c, "atravesar", Atravesar); Bienvenida = Leer(c, "bienvenida", false);
@@ -158,12 +158,12 @@ class Datos {
         {"tamano", Tamano}, {"x", X}, {"y", Y}, {"atravesar", Atravesar}, {"bienvenida", Bienvenida}, {"idioma", Idioma}, {"desde", Desde}, {"meta", Meta},
         {"bonoNombre", BonoNombre}, {"bonoMin", BonoMin}, {"teclaBono", TBono}, {"eventoNombre", EventoNombre}, {"evento", Evento == DateTime.MinValue ? "" : Evento.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)},
         {"diario", Diario}, {"diarioHora", DiarioHora}, {"sonido", Sonido},
-        {"verTiempo", VerTiempo}, {"espera", Espera}, {"verResumen", VerResumen}, {"haciaArriba", HaciaArriba}, {"resumenSeg", ResumenSeg}, {"ultimas", Ultimas} };
+        {"verTiempo", VerTiempo}, {"espera", Espera}, {"verResumen", VerResumen}, {"haciaArriba", HaciaArriba}, {"arribaOBS", ArribaOBS}, {"resumenSeg", ResumenSeg}, {"ultimas", Ultimas} };
       File.WriteAllText(Ruta("contador.json"), j.Serialize(new Dictionary<string, object> { {"rondas", Rondas}, {"tiempos", Tiempos}, {"pendiente", Pendiente}, {"cfg", cfg} }), UTF8);
       // esto es lo que lee rondas.html en OBS
       File.WriteAllText(Ruta("rondas.js"), "window.RONDAS = " + j.Serialize(new Dictionary<string, object> {
         {"rondas", Rondas}, {"pendiente", Pendiente}, {"titulo", TituloP}, {"vueltas", Vueltas}, {"material", Material}, {"racha", Racha}, {"icono", Icono}, {"meta", Meta}, {"bajo", new[] { BajoMaterial, BajoVueltas, BajoRacha }},
-        {"tiempo", VerTiempo}, {"cronoBase", CronoBase}, {"cronoDesde", CronoDesde}, {"bonoFin", BonoFin}, {"arriba", HaciaArriba}, {"resumen", VerResumen ? ResumenOBS : null} }) + ";", UTF8);
+        {"tiempo", VerTiempo}, {"cronoBase", CronoBase}, {"cronoDesde", CronoDesde}, {"bonoFin", BonoFin}, {"arriba", ArribaOBS}, {"resumen", VerResumen ? ResumenOBS : null} }) + ";", UTF8);
     } catch { }   // si OBS lo esta leyendo justo ahora, se guarda en el proximo cambio
   }
   // al cambiar de idioma se traducen los nombres que el usuario no haya personalizado
@@ -659,11 +659,15 @@ class Ajustes : Form {
     Parrafo(L.T("Segundos desde que terminas una vuelta hasta que empieza a correr la siguiente, por el cambio de mapa.", "Seconds from finishing a run until the next one starts counting, to allow for the map change."));
     Titulo_(L.T("Resumen al terminar la vuelta", "Summary when a run ends"));
     Marca(L.T("Desplegar el resumen", "Show the summary"), d.VerResumen, v => { d.VerResumen = v; Cambio(); });
-    var l = Lista(); l.Items.Add(L.T("Hacia arriba", "Upwards")); l.Items.Add(L.T("Hacia abajo", "Downwards")); l.SelectedIndex = d.HaciaArriba ? 0 : 1;
-    l.SelectedIndexChanged += (o, e) => { d.HaciaArriba = l.SelectedIndex == 0; Cambio(); }; Fila(L.T("Se despliega", "It opens"), l);
+    Hacia(L.T("En el juego se abre", "In game it opens"), d.HaciaArriba, v => d.HaciaArriba = v);
+    Hacia(L.T("En OBS se abre", "In OBS it opens"), d.ArribaOBS, v => d.ArribaOBS = v);
     Numero(L.T("Segundos a la vista", "Seconds on screen"), d.ResumenSeg, 2, 2, n => d.ResumenSeg = n);
     Numero(L.T("Vueltas del promedio", "Runs in the average"), d.Ultimas, 1, 2, n => d.Ultimas = n);
     Fila("", Boton(L.T("Ver un ejemplo en el panel", "Show an example on the panel"), () => app.Panel.Resumir(Datos.ResumenEjemplo())));
+  }
+  void Hacia(string t, bool arriba, Action<bool> poner) {
+    var l = Lista(); l.Items.Add(L.T("Hacia arriba", "Upwards")); l.Items.Add(L.T("Hacia abajo", "Downwards")); l.SelectedIndex = arriba ? 0 : 1;
+    l.SelectedIndexChanged += (o, e) => { poner(l.SelectedIndex == 0); Cambio(); }; Fila(t, l);
   }
   void Numero(string t, int v, int min, int cifras, Action<int> poner) { SoloNumeros(Campo(t, v.ToString(), x => { int n; if (int.TryParse(x, out n) && n >= min) poner(n); }), cifras); }
   void Avisos_() {
